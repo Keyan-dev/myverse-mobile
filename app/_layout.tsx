@@ -37,7 +37,7 @@ function RootNavigator() {
     if (status === 'signed_out' && !inAuthGroup) {
       router.replace('/(auth)/sign-in');
     } else if (status === 'signed_in' && inAuthGroup) {
-      router.replace('/');
+      router.replace('/(tabs)');
     }
   }, [status, segments, router]);
 
@@ -58,7 +58,14 @@ function RootNavigator() {
           contentStyle: { backgroundColor: colors.bgCanvas },
           animation: 'fade',
         }}
-      />
+      >
+        <Stack.Screen name="(auth)/sign-in" />
+        <Stack.Screen name="(tabs)" />
+        <Stack.Screen name="tasks" />
+        <Stack.Screen name="vault" />
+        <Stack.Screen name="assets" />
+        <Stack.Screen name="settings" />
+      </Stack>
     </>
   );
 }
