@@ -1,4 +1,5 @@
 import React from 'react';
+import { View } from 'react-native';
 import Svg, { Circle, Defs, LinearGradient, Path, Stop } from 'react-native-svg';
 
 interface VerseAvatarProps {
@@ -16,15 +17,13 @@ export const VerseAvatar = React.memo(function VerseAvatar({
   accessibilityLabel = 'Verse AI avatar',
 }: VerseAvatarProps) {
   return (
-    <Svg
-      width={size}
-      height={size}
-      viewBox="0 0 120 120"
-      fill="none"
+    <View
       accessible
       accessibilityRole="image"
       accessibilityLabel={accessibilityLabel}
+      style={{ width: size, height: size }}
     >
+      <Svg width={size} height={size} viewBox="0 0 120 120" fill="none">
       <Defs>
         <LinearGradient id="verseOrbGrad" x1="18" y1="30" x2="102" y2="112" gradientUnits="userSpaceOnUse">
           <Stop offset="0%" stopColor="#FFAB91" />
@@ -84,6 +83,7 @@ export const VerseAvatar = React.memo(function VerseAvatar({
         strokeWidth="4.2"
         strokeLinecap="round"
       />
-    </Svg>
+      </Svg>
+    </View>
   );
 });

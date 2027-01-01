@@ -31,6 +31,7 @@ import { VerseAvatar } from '@/design/VerseAvatar';
 import { apiRequest, ApiError } from '@/lib/apiClient';
 import {
   daysUntilDate,
+  formatMinorToRupees,
   formatReadableDate,
   formatRelativeTime,
   getTodayDateString,
@@ -179,10 +180,10 @@ export default function HomeDashboardScreen() {
                 <MVCard style={styles.kpiCard}>
                   <Text style={[styles.kpiLabel, { color: colors.textTertiary }]}>THIS MONTH</Text>
                   <Text style={[styles.kpiIncome, { color: colors.statusSuccess }]} numberOfLines={1}>
-                    +{dashboard.finance.formattedTotalIncome}
+                    +{formatMinorToRupees(dashboard.finance.totalIncomeMinor)}
                   </Text>
                   <Text style={[styles.kpiExpense, { color: colors.statusDanger }]} numberOfLines={1}>
-                    -{dashboard.finance.formattedTotalExpense} spent
+                    -{formatMinorToRupees(dashboard.finance.totalExpenseMinor)} spent
                   </Text>
                 </MVCard>
               </Pressable>
@@ -196,7 +197,7 @@ export default function HomeDashboardScreen() {
                     OUTSTANDING DEBT
                   </Text>
                   <Text style={[styles.debtValue, { color: colors.textPrimary }]}>
-                    {dashboard.finance.formattedOutstandingDebt}
+                    {formatMinorToRupees(dashboard.finance.totalOutstandingDebtMinor)}
                   </Text>
                   <Text style={[styles.kpiMeta, { color: colors.textTertiary }]}>
                     {dashboard.finance.activeDebtCount}{' '}
@@ -259,7 +260,7 @@ export default function HomeDashboardScreen() {
                 <MVCard style={styles.listCard}>
                   {upcoming.map((item, idx) => {
                     const days = daysUntilDate(item.dueAt.slice(0, 10));
-                    const isOver = item.isOverdue || days < 0;
+                    const isOver = item.overdue || days < 0;
                     return (
                       <React.Fragment key={`${item.sourceType}-${item.id}`}>
                         {idx > 0 ? (

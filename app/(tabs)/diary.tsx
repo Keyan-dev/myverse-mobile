@@ -28,6 +28,7 @@ import { VerseAvatar } from '@/design/VerseAvatar';
 import { apiRequest, ApiError } from '@/lib/apiClient';
 import {
   formatDateStepperLabel,
+  formatMinorToRupees,
   formatTimeIst,
   getTodayDateString,
   shiftDateString,
@@ -143,9 +144,10 @@ export default function DailyDiaryScreen() {
   };
 
   // Build unified chronological timeline
+  const dayExpenses = day?.finance?.expenses ?? [];
   const timeline = day
     ? [
-        ...day.entries.map((e) => ({
+        ...(day.entries ?? []).map((e) => ({
           key: `e-${e.id}`,
           time: formatTimeIst(e.occurredAt),
           sortAt: e.occurredAt,
@@ -159,7 +161,7 @@ export default function DailyDiaryScreen() {
           title: e.title || e.content.slice(0, 48),
           sub: e.mood ? `mood: ${e.mood}` : e.title ? e.content : 'Diary note',
         })),
-        ...day.expenses.map((tx) => ({
+        ...dayExpenses.map((tx) => ({
           key: `tx-${tx.id}`,
           time: formatTimeIst(tx.occurredAt),
           sortAt: tx.occurredAt,
@@ -168,7 +170,7 @@ export default function DailyDiaryScreen() {
           title: `${tx.note || tx.categoryName || 'Expense'} · -${tx.formattedAmount}`,
           sub: `${tx.categoryName ?? 'Finance'} · synced`,
         })),
-        ...day.completedTasks.map((tk) => ({
+        ...(day.completedTasks ?? []).map((tk) => ({
           key: `tk-${tk.id}`,
           time: tk.completedAt ? formatTimeIst(tk.completedAt) : '--:--',
           sortAt: tk.completedAt ?? `${date}T23:59:00Z`,
@@ -213,7 +215,8 @@ export default function DailyDiaryScreen() {
             <View style={styles.statsRow}>
               <MVCard elevated={false} style={styles.statBox}>
                 <Text style={[styles.statVal, { color: colors.textPrimary }]}>
-                  {day.statsSnapshot.formattedTotalExpense ?? '₹0'}
+                  {day.finance?.formattedTotalExpense ??
+                    formatMinorToRupees(day.statsSnapshot?.totalExpenseMinor ?? '0')}
                 </Text>
                 <Text style={[styles.statLbl, { color: colors.textTertiary }]}>Spent</Text>
               </MVCard>

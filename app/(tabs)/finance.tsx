@@ -28,6 +28,7 @@ import { fonts, radius, shadows, spacing } from '@/design/tokens';
 import { apiRequest, ApiError } from '@/lib/apiClient';
 import {
   formatDateStepperLabel,
+  formatMinorToRupees,
   formatTimeIst,
   getTodayDateString,
   parseRupeesToMinor,
@@ -221,16 +222,16 @@ export default function FinanceScreen() {
               <Text style={styles.heroLabel}>TOTAL SPENT TODAY</Text>
               <Text style={styles.heroValue}>{daily?.formattedTotalExpense ?? '₹0.00'}</Text>
               <Text style={styles.heroMeta}>
-                Income: {daily?.formattedTotalIncome ?? '₹0.00'}  •  {daily?.expenseCount ?? 0}{' '}
+                Income: {formatMinorToRupees(daily?.totalIncomeMinor ?? '0')}  •  {daily?.expenseCount ?? 0}{' '}
                 {daily?.expenseCount === 1 ? 'expense' : 'expenses'} logged
               </Text>
             </LinearGradient>
 
             {/* Category Breakdown */}
-            {daily && daily.categoryBreakdown.length > 0 ? (
+            {daily && (daily.breakdown?.length ?? 0) > 0 ? (
               <MVCard style={styles.cardGap}>
                 <MVSectionLabel>CATEGORY BREAKDOWN</MVSectionLabel>
-                {daily.categoryBreakdown.map((cat, idx) => {
+                {(daily.breakdown ?? []).map((cat, idx) => {
                   const pct =
                     totalMinorBig > 0n
                       ? Math.min(100, Math.round((Number(cat.totalMinor) / Number(totalMinorBig)) * 100))
@@ -263,10 +264,10 @@ export default function FinanceScreen() {
             ) : null}
 
             {/* Daily Expenses List */}
-            {daily && daily.expenses.length > 0 ? (
+            {daily && (daily.expenses?.length ?? 0) > 0 ? (
               <MVCard style={styles.cardGap}>
                 <MVSectionLabel>EXPENSES ON THIS DAY</MVSectionLabel>
-                {daily.expenses.map((tx, idx) => (
+                {(daily.expenses ?? []).map((tx, idx) => (
                   <React.Fragment key={tx.id}>
                     {idx > 0 ? <View style={[styles.divider, { backgroundColor: colors.bgSubtle }]} /> : null}
                     <View style={styles.txRow}>
@@ -314,7 +315,7 @@ export default function FinanceScreen() {
                     ACTIVE DEBT · {firstActiveDebt.title.toUpperCase()}
                   </Text>
                   <Text style={[styles.debtRemain, { color: colors.textPrimary }]}>
-                    {firstActiveDebt.formattedBalance} remaining
+                    {firstActiveDebt.formattedRemaining} remaining
                   </Text>
                 </View>
                 <MVButton
@@ -381,7 +382,7 @@ export default function FinanceScreen() {
                   <View style={styles.flex1}>
                     <Text style={[styles.txTitle, { color: colors.textPrimary }]}>{debt.title}</Text>
                     <Text style={[styles.txSub, { color: colors.textTertiary }]}>
-                      {debt.formattedBalance} · {debt.status}
+                      {debt.formattedRemaining} · {debt.status}
                     </Text>
                   </View>
                   {debt.status === 'ACTIVE' ? (
@@ -495,7 +496,7 @@ export default function FinanceScreen() {
         onClose={() => setPayDebt(null)}
       >
         <Text style={[styles.txSub, { color: colors.textSecondary }]}>
-          Remaining balance: {payDebt?.formattedBalance}
+          Remaining balance: {payDebt?.formattedRemaining}
         </Text>
         <TextInput
           value={payAmount}

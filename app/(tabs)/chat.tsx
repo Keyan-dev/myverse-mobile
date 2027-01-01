@@ -269,30 +269,52 @@ export default function VerseAiChatScreen() {
               return (
                 <View key={msg.id} style={styles.aiGroup}>
                   {/* Tool Result Badges */}
-                  {msg.toolResults?.map((tr, idx) => (
-                    <MVCard
-                      key={`${msg.id}-tr-${idx}`}
-                      tone={tr.ok ? 'success' : 'danger'}
-                      elevated={false}
-                      style={styles.toolBadgeCard}
-                    >
-                      {tr.ok ? (
-                        <CheckCircle2 size={15} color={colors.statusSuccess} />
-                      ) : (
-                        <AlertCircle size={15} color={colors.statusDanger} />
-                      )}
-                      <Text
-                        style={[
-                          styles.toolBadgeText,
-                          {
-                            color: tr.ok ? colors.statusSuccess : colors.statusDangerInk,
-                          },
-                        ]}
+                  {msg.toolResults?.map((tr, idx) => {
+                    const obj =
+                      tr.ok && tr.result && typeof tr.result === 'object'
+                        ? (tr.result as Record<string, unknown>)
+                        : null;
+                    const detailLine = obj
+                      ? typeof obj.formattedTotalExpense === 'string'
+                        ? `Total: ${obj.formattedTotalExpense} (${String(obj.expenseCount ?? 0)} expenses)`
+                        : typeof obj.formattedAmount === 'string'
+                          ? `Amount: ${obj.formattedAmount}`
+                          : null
+                      : null;
+                    return (
+                      <MVCard
+                        key={`${msg.id}-tr-${idx}`}
+                        tone={tr.ok ? 'success' : 'danger'}
+                        elevated={false}
+                        style={styles.toolBadgeCard}
                       >
-                        {tr.ok ? `Saved · ${tr.name}` : `Failed · ${tr.name}${tr.error ? `: ${tr.error}` : ''}`}
-                      </Text>
-                    </MVCard>
-                  ))}
+                        {tr.ok ? (
+                          <CheckCircle2 size={15} color={colors.statusSuccess} />
+                        ) : (
+                          <AlertCircle size={15} color={colors.statusDanger} />
+                        )}
+                        <View style={styles.flex1}>
+                          <Text
+                            style={[
+                              styles.toolBadgeText,
+                              {
+                                color: tr.ok ? colors.statusSuccess : colors.statusDangerInk,
+                              },
+                            ]}
+                          >
+                            {tr.ok
+                              ? `Saved · ${tr.name}`
+                              : `Failed · ${tr.name}${tr.error ? `: ${tr.error}` : ''}`}
+                          </Text>
+                          {detailLine ? (
+                            <Text style={[styles.toolDetailText, { color: colors.textSecondary }]}>
+                              {detailLine}
+                            </Text>
+                          ) : null}
+                        </View>
+                      </MVCard>
+                    );
+                  })}
 
                   {/* Inline Safety Confirmation Cards */}
                   {msg.pendingConfirmations?.map((pc) => (
@@ -507,12 +529,14 @@ const styles = StyleSheet.create({
   toolBadgeCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 8,
     paddingHorizontal: 11,
-    paddingVertical: 7,
+    paddingVertical: 8,
     borderRadius: 10,
+    maxWidth: '94%',
   },
   toolBadgeText: { fontFamily: fonts.bodySemiBold, fontSize: 11.5 },
+  toolDetailText: { fontFamily: fonts.bodyMedium, fontSize: 11.5, marginTop: 1 },
   confirmCard: { width: '100%', gap: 9, padding: 14 },
   confirmHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   confirmTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },

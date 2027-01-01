@@ -24,7 +24,12 @@ import {
 import { useTheme } from '@/design/theme';
 import { fonts, spacing } from '@/design/tokens';
 import { apiRequest, ApiError } from '@/lib/apiClient';
-import { daysUntilDate, getTodayDateString, parseRupeesToMinor } from '@/lib/format';
+import {
+  daysUntilDate,
+  formatMinorToRupees,
+  getTodayDateString,
+  parseRupeesToMinor,
+} from '@/lib/format';
 import type { AssetItem, InsurancePolicyItem, MaintenanceLogItem } from '@/lib/types';
 
 type SubTab = 'assets' | 'insurance' | 'renewals';
@@ -101,8 +106,8 @@ export default function AssetsScreen() {
       await apiRequest(`/api/assets/${svcAsset.id}/maintenance`, {
         method: 'POST',
         body: JSON.stringify({
-          serviceDate: getTodayDateString(),
-          description: svcDesc.trim(),
+          servicedAt: getTodayDateString(),
+          title: svcDesc.trim(),
           costMinor,
         }),
       });
@@ -122,14 +127,14 @@ export default function AssetsScreen() {
       await apiRequest('/api/reminders', {
         method: 'POST',
         body: JSON.stringify({
-          title: `Renew ${policy.name}`,
+          title: `Renew ${policy.title}`,
           cadence: 'YEARLY',
           nextDueAt: `${policy.renewalDate}T09:00:00+05:30`,
           linkedEntityType: 'INSURANCE_POLICY',
           linkedEntityId: policy.id,
         }),
       });
-      Alert.alert('Reminder created', `Linked yearly reminder added for ${policy.name}.`);
+      Alert.alert('Reminder created', `Linked yearly reminder added for ${policy.title}.`);
     } catch (err) {
       Alert.alert('Failed', err instanceof ApiError ? err.message : 'Try again.');
     }
@@ -202,7 +207,7 @@ export default function AssetsScreen() {
                     <View style={[styles.statTile, { backgroundColor: colors.bgSubtle }]}>
                       <Text style={[styles.tileLbl, { color: colors.textTertiary }]}>PURCHASE COST</Text>
                       <Text style={[styles.tileVal, { color: colors.textPrimary }]}>
-                        {asset.formattedPurchaseCost ?? '—'}
+                        {asset.purchaseCostMinor ? formatMinorToRupees(asset.purchaseCostMinor) : '—'}
                       </Text>
                     </View>
                     <View style={[styles.statTile, { backgroundColor: colors.bgAiSoft }]}>
@@ -237,8 +242,8 @@ export default function AssetsScreen() {
               <View style={styles.section}>
                 <MVSectionLabel>UPCOMING RENEWALS (60 DAYS)</MVSectionLabel>
                 {renewals.map((pol) => {
-                  const days = pol.daysUntilRenewal ?? daysUntilDate(pol.renewalDate);
-                  const isOver = pol.isOverdue || days < 0;
+                  const days = daysUntilDate(pol.renewalDate);
+                  const isOver = Boolean(pol.overdue) || days < 0;
                   return (
                     <MVCard
                       key={pol.id}
@@ -258,7 +263,7 @@ export default function AssetsScreen() {
                             { color: isOver ? colors.statusDangerInk : colors.textPrimary },
                           ]}
                         >
-                          {pol.name}
+                          {pol.title}
                         </Text>
                         <MVBadge
                           label={isOver ? 'Overdue' : `${days}d left`}
@@ -266,7 +271,9 @@ export default function AssetsScreen() {
                         />
                       </View>
                       <Text style={[styles.subText, { color: isOver ? colors.statusDanger : colors.textTertiary }]}>
-                        {pol.insurer || 'Insurer'} · {pol.formattedPremium ?? '—'} · Due {pol.renewalDate}
+                        {pol.insurer || 'Insurer'} ·{' '}
+                        {pol.premiumMinor ? formatMinorToRupees(pol.premiumMinor) : '—'} · Due{' '}
+                        {pol.renewalDate}
                       </Text>
                       {!isOver ? (
                         <MVButton
@@ -287,13 +294,13 @@ export default function AssetsScreen() {
             <MVEmptyState title="No policies here" subtitle="All renewals are clear." />
           ) : (
             (tab === 'insurance' ? policies : renewals).map((pol) => {
-              const days = pol.daysUntilRenewal ?? daysUntilDate(pol.renewalDate);
-              const isOver = pol.isOverdue || days < 0;
+              const days = daysUntilDate(pol.renewalDate);
+              const isOver = Boolean(pol.overdue) || days < 0;
               return (
                 <MVCard key={pol.id} tone={isOver ? 'danger' : 'surface'} style={styles.polCard}>
                   <View style={styles.rowTop}>
                     <ShieldCheck size={17} color={isOver ? colors.statusDanger : colors.brandPrimary} />
-                    <Text style={[styles.polTitle, { color: colors.textPrimary }]}>{pol.name}</Text>
+                    <Text style={[styles.polTitle, { color: colors.textPrimary }]}>{pol.title}</Text>
                     <MVBadge label={isOver ? 'Overdue' : `${days}d left`} tone={isOver ? 'danger' : 'brand'} />
                   </View>
                   <Text style={[styles.subText, { color: colors.textTertiary }]}>
@@ -354,9 +361,9 @@ export default function AssetsScreen() {
         ) : (
           logs.map((l) => (
             <MVCard key={l.id} elevated={false} style={styles.logItem}>
-              <Text style={[styles.polTitle, { color: colors.textPrimary }]}>{l.description}</Text>
+              <Text style={[styles.polTitle, { color: colors.textPrimary }]}>{l.title}</Text>
               <Text style={[styles.subText, { color: colors.textTertiary }]}>
-                {l.serviceDate} · {l.formattedCost}
+                {l.servicedAt} · {l.formattedCost ?? '—'}
               </Text>
             </MVCard>
           ))

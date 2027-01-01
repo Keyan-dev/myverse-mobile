@@ -1,15 +1,12 @@
 export interface FinanceMonthSummary {
-  month: string;
+  periodStart: string;
+  periodEnd: string;
   currency: string;
   totalIncomeMinor: string;
-  formattedTotalIncome: string;
   totalExpenseMinor: string;
-  formattedTotalExpense: string;
-  totalDebtPaymentMinor?: string;
+  totalDebtPaymentsMinor: string;
   netCashFlowMinor: string;
-  formattedNetCashFlow: string;
-  outstandingDebtMinor: string;
-  formattedOutstandingDebt: string;
+  totalOutstandingDebtMinor: string;
   activeDebtCount: number;
   transactionCount: number;
 }
@@ -33,21 +30,18 @@ export interface TransactionItem {
   categoryName?: string | null;
   accountId: string | null;
   occurredAt: string;
-  tags: string[];
+  localDate?: string;
 }
 
 export interface DailyFinanceSummary {
   date: string;
   currency: string;
   totalIncomeMinor: string;
-  formattedTotalIncome: string;
   totalExpenseMinor: string;
   formattedTotalExpense: string;
   expenseCount: number;
-  incomeCount: number;
-  categoryBreakdown: CategoryBreakdownItem[];
   expenses: TransactionItem[];
-  incomes: TransactionItem[];
+  breakdown: CategoryBreakdownItem[];
 }
 
 export interface DebtItem {
@@ -55,8 +49,8 @@ export interface DebtItem {
   title: string;
   lender: string | null;
   principalMinor: string;
-  balanceMinor: string;
-  formattedBalance: string;
+  remainingMinor: string;
+  formattedRemaining: string;
   currency: string;
   status: 'ACTIVE' | 'PAID';
   dueDate: string | null;
@@ -71,7 +65,7 @@ export interface RecurringRuleItem {
   formattedAmount: string;
   cadence: 'DAILY' | 'WEEKLY' | 'MONTHLY' | 'YEARLY';
   nextDueDate: string;
-  isActive: boolean;
+  active: boolean;
 }
 
 export interface CategoryItem {
@@ -132,7 +126,7 @@ export interface ReminderItem {
   id: string;
   title: string;
   cadence: 'NONE' | 'DAILY' | 'WEEKLY' | 'MONTHLY' | 'YEARLY';
-  nextDueAt: string;
+  dueAt: string;
   status: 'ACTIVE' | 'COMPLETED';
   linkedEntityType: string | null;
   linkedEntityId: string | null;
@@ -143,7 +137,7 @@ export interface UpcomingItem {
   id: string;
   title: string;
   dueAt: string;
-  isOverdue: boolean;
+  overdue: boolean;
   priority?: 'LOW' | 'MEDIUM' | 'HIGH';
   cadence?: 'NONE' | 'DAILY' | 'WEEKLY' | 'MONTHLY' | 'YEARLY';
 }
@@ -166,9 +160,9 @@ export interface AssetItem {
   category: string;
   purchaseDate: string | null;
   purchaseCostMinor: string | null;
-  formattedPurchaseCost: string | null;
+  currency: string;
   identifier: string | null;
-  notes: string | null;
+  metadata?: Record<string, unknown> | null;
   totalMaintenanceMinor?: string;
   formattedTotalMaintenance?: string;
 }
@@ -176,25 +170,25 @@ export interface AssetItem {
 export interface MaintenanceLogItem {
   id: string;
   assetId: string;
-  serviceDate: string;
-  description: string;
-  costMinor: string;
-  formattedCost: string;
-  vendor: string | null;
+  title: string;
+  servicedAt: string;
+  costMinor: string | null;
+  formattedCost: string | null;
+  notes: string | null;
 }
 
 export interface InsurancePolicyItem {
   id: string;
-  name: string;
+  title: string;
+  policyType?: string;
   insurer: string | null;
   policyNumber: string | null;
   coverageMinor: string | null;
   premiumMinor: string | null;
-  formattedPremium: string | null;
+  currency?: string;
   renewalDate: string;
   assetId: string | null;
-  isOverdue?: boolean;
-  daysUntilRenewal?: number;
+  overdue?: boolean;
 }
 
 export interface JournalEntryItem {
@@ -213,26 +207,27 @@ export interface DailySummaryItem {
   narrative: string;
   highlights: string[];
   statsSnapshot: Record<string, unknown>;
-  modelUsed: string | null;
-  isEdited: boolean;
+  modelUsed?: string | null;
+  isEdited?: boolean;
   updatedAt: string;
 }
 
 export interface DayJournalView {
   date: string;
   entries: JournalEntryItem[];
-  expenses: TransactionItem[];
-  incomes: TransactionItem[];
+  finance: DailyFinanceSummary | null;
   completedTasks: TaskItem[];
   remindersDue: ReminderItem[];
   summary: DailySummaryItem | null;
   statsSnapshot: {
     date: string;
+    currency?: string;
     totalExpenseMinor?: string;
-    formattedTotalExpense?: string;
+    totalIncomeMinor?: string;
     expenseCount?: number;
-    entryCount?: number;
     completedTaskCount?: number;
+    dueReminderCount?: number;
+    journalEntryCount?: number;
   };
 }
 

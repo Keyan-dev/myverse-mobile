@@ -14,11 +14,23 @@ import { Stack, useRouter, useSegments } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import React, { useEffect } from 'react';
-import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ThemeProvider, useTheme } from '@/design/theme';
 import { AuthProvider, useAuth } from '@/lib/authContext';
+
+export function ErrorBoundary({ error, retry }: { error: Error; retry: () => void }) {
+  return (
+    <View style={styles.errorBoundary}>
+      <Text style={styles.errorTitle}>Something went wrong</Text>
+      <Text style={styles.errorCopy}>{error.message}</Text>
+      <Pressable onPress={retry} style={styles.retryBtn}>
+        <Text style={styles.retryText}>Try Again</Text>
+      </Pressable>
+    </View>
+  );
+}
 
 SplashScreen.preventAutoHideAsync().catch(() => {
   // Ignore if splash screen is already hidden (e.g., on web).
@@ -107,4 +119,22 @@ export default function RootLayout() {
 const styles = StyleSheet.create({
   root: { flex: 1 },
   loader: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  errorBoundary: {
+    flex: 1,
+    backgroundColor: '#FBF9F5',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 24,
+    gap: 10,
+  },
+  errorTitle: { fontSize: 20, fontWeight: '700', color: '#1C1917' },
+  errorCopy: { fontSize: 13, color: '#57534E', textAlign: 'center' },
+  retryBtn: {
+    marginTop: 6,
+    backgroundColor: '#0D9488',
+    borderRadius: 12,
+    paddingHorizontal: 20,
+    paddingVertical: 11,
+  },
+  retryText: { color: '#FFFFFF', fontWeight: '600', fontSize: 14 },
 });

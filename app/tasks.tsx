@@ -129,8 +129,8 @@ export default function TasksScreen() {
     }
   };
 
-  const overdueItems = upcoming.filter((i) => i.isOverdue);
-  const nextItems = upcoming.filter((i) => !i.isOverdue);
+  const overdueItems = upcoming.filter((i) => i.overdue);
+  const nextItems = upcoming.filter((i) => !i.overdue);
   const doneTasks = tasks.filter((t) => t.status === 'DONE').slice(0, 5);
 
   return (
@@ -322,7 +322,7 @@ export default function TasksScreen() {
               <View style={styles.flex1}>
                 <Text style={[styles.rowTitle, { color: colors.textPrimary }]}>{r.title}</Text>
                 <Text style={[styles.rowSub, { color: colors.textTertiary }]}>
-                  {r.cadence} · Next {r.nextDueAt.slice(0, 10)}
+                  {r.cadence} · Next {r.dueAt.slice(0, 10)}
                 </Text>
               </View>
               {r.status === 'ACTIVE' ? (
