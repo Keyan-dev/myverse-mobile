@@ -1,0 +1,27 @@
+# Secrets and local environment files
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.jks
+*.keystore
+
+# Dependencies and build outputs
+node_modules/
+dist/
+build/
+web-build/
+.expo/
+.expo-shared/
+coverage/
+*.tsbuildinfo
+
+# Logs
+*.log
+logs/
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
