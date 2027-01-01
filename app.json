@@ -1,0 +1,36 @@
+{
+  "expo": {
+    "name": "MyVerse",
+    "slug": "myverse",
+    "scheme": "myverse",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "backgroundColor": "#FBF9F5",
+    "newArchEnabled": true,
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "app.myverse.personal"
+    },
+    "android": {
+      "package": "app.myverse.personal",
+      "edgeToEdgeEnabled": true
+    },
+    "web": {
+      "bundler": "metro",
+      "output": "single",
+      "name": "MyVerse — Personal Life OS",
+      "shortName": "MyVerse",
+      "themeColor": "#0D9488",
+      "backgroundColor": "#FBF9F5"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      "expo-font"
+    ],
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}
