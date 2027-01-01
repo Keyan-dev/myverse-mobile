@@ -129,7 +129,7 @@ export default function AssetsScreen() {
         body: JSON.stringify({
           title: `Renew ${policy.title}`,
           cadence: 'YEARLY',
-          nextDueAt: `${policy.renewalDate}T09:00:00+05:30`,
+          dueAt: `${policy.renewalDate}T09:00:00+05:30`,
           linkedEntityType: 'INSURANCE_POLICY',
           linkedEntityId: policy.id,
         }),

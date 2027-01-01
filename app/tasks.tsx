@@ -115,7 +115,7 @@ export default function TasksScreen() {
           body: JSON.stringify({
             title: title.trim(),
             cadence,
-            nextDueAt: `${dueDate || getTodayDateString()}T09:00:00+05:30`,
+            dueAt: `${dueDate || getTodayDateString()}T09:00:00+05:30`,
           }),
         });
       }
