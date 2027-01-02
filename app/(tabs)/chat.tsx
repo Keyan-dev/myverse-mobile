@@ -1,10 +1,18 @@
 import { useRouter } from 'expo-router';
 import {
   AlertCircle,
-  CheckCircle2,
-  Info,
+  BookOpen,
+  Check,
+  CheckSquare,
+  ChevronDown,
+  ChevronUp,
+  Compass,
+  FolderOpen,
   Mic,
   Send,
+  ShieldCheck,
+  Sparkles,
+  Wallet,
 } from 'lucide-react-native';
 import React, { type ComponentRef, useRef, useState } from 'react';
 import {
@@ -40,6 +48,7 @@ interface ThreadMessage {
   pendingConfirmations?: Array<PendingConfirmationView & { state: 'pending' | 'confirmed' | 'cancelled' }>;
   manualFallback?: boolean;
   streaming?: boolean;
+  durationSec?: number;
 }
 
 const QUICK_CHIPS = [
@@ -48,6 +57,122 @@ const QUICK_CHIPS = [
   'Upcoming tasks & renewals',
   'What is my total debt?',
 ];
+
+type NavRoute = '/(tabs)/finance' | '/(tabs)/diary' | '/tasks' | '/assets' | '/vault';
+
+const MANUAL_NAV_ITEMS: Array<{
+  label: string;
+  route: NavRoute;
+  Icon: typeof Wallet;
+}> = [
+  { label: 'Finance', route: '/(tabs)/finance', Icon: Wallet },
+  { label: 'Diary', route: '/(tabs)/diary', Icon: BookOpen },
+  { label: 'Tasks', route: '/tasks', Icon: CheckSquare },
+  { label: 'Assets', route: '/assets', Icon: ShieldCheck },
+  { label: 'Vault', route: '/vault', Icon: FolderOpen },
+];
+
+const TOOL_LABELS: Record<string, string> = {
+  'finance.add_transaction': 'Expense logged',
+  'finance.update_transaction': 'Transaction updated',
+  'finance.daily_summary': 'Daily spending',
+  'finance.get_summary': 'Monthly summary',
+  'finance.list_transactions': 'Transactions checked',
+  'finance.list_debts': 'Debts checked',
+  'finance.add_debt': 'Debt added',
+  'finance.record_debt_payment': 'Debt payment saved',
+  'finance.list_recurring': 'Recurring rules',
+  'finance.add_recurring': 'Recurring rule added',
+  'journal.add_entry': 'Diary entry saved',
+  'journal.update_entry': 'Diary entry updated',
+  'journal.list_entries': 'Diary entries checked',
+  'journal.get_day': 'Day view loaded',
+  'journal.generate_daily_summary': 'Daily summary ready',
+  'journal.list_summaries': 'Summaries loaded',
+  'tasks.list': 'Tasks checked',
+  'tasks.add': 'Task created',
+  'tasks.update': 'Task updated',
+  'tasks.complete': 'Task completed',
+  'reminders.list_upcoming': 'Upcoming reminders',
+  'reminders.add': 'Reminder created',
+  'reminders.complete': 'Reminder updated',
+  'assets.list': 'Assets checked',
+  'assets.add': 'Asset registered',
+  'assets.add_maintenance': 'Service logged',
+  'insurance.list': 'Policies checked',
+  'insurance.upsert': 'Policy saved',
+  'insurance.upcoming_renewals': 'Renewals checked',
+  'documents.search': 'Vault searched',
+  'dashboard.get_summary': 'Overview loaded',
+  'search.all': 'Search complete',
+};
+
+function getToolMeta(tr: ChatToolResultEvent): {
+  title: string;
+  subtitle: string | null;
+  route: NavRoute | null;
+  Icon: typeof Wallet;
+  accent: 'brand' | 'ai' | 'neutral';
+} {
+  const domain = tr.name.split('.')[0] ?? '';
+  let route: NavRoute | null = null;
+  let Icon: typeof Wallet = Sparkles;
+  let accent: 'brand' | 'ai' | 'neutral' = 'brand';
+
+  if (domain === 'finance') {
+    route = '/(tabs)/finance';
+    Icon = Wallet;
+    accent = 'brand';
+  } else if (domain === 'journal') {
+    route = '/(tabs)/diary';
+    Icon = BookOpen;
+    accent = 'ai';
+  } else if (domain === 'tasks' || domain === 'reminders') {
+    route = '/tasks';
+    Icon = CheckSquare;
+    accent = 'brand';
+  } else if (domain === 'assets' || domain === 'insurance') {
+    route = '/assets';
+    Icon = ShieldCheck;
+    accent = 'brand';
+  } else if (domain === 'documents') {
+    route = '/vault';
+    Icon = FolderOpen;
+    accent = 'neutral';
+  }
+
+  let title = TOOL_LABELS[tr.name] ?? tr.name.replace(/[._]/g, ' ');
+  let subtitle: string | null = null;
+
+  if (tr.ok && tr.result && typeof tr.result === 'object') {
+    const obj = tr.result as Record<string, unknown>;
+    if (tr.name === 'finance.add_transaction') {
+      if (obj.type === 'INCOME') title = 'Income logged';
+      else if (obj.type === 'DEBT_PAYMENT') title = 'Debt payment logged';
+      if (typeof obj.formattedAmount === 'string') {
+        subtitle = typeof obj.note === 'string' && obj.note ? `${obj.formattedAmount} · ${obj.note}` : obj.formattedAmount;
+      }
+    } else if (typeof obj.formattedTotalExpense === 'string') {
+      subtitle = `${obj.formattedTotalExpense} (${String(obj.expenseCount ?? 0)} logged)`;
+    } else if (typeof obj.formattedTotalOutstanding === 'string') {
+      subtitle = `${obj.formattedTotalOutstanding} outstanding`;
+    } else if (typeof obj.formattedAmount === 'string') {
+      subtitle = obj.formattedAmount;
+    } else if (typeof obj.title === 'string' && obj.title) {
+      subtitle = obj.title;
+    } else if (Array.isArray(obj.policies)) {
+      subtitle = `${obj.policies.length} ${obj.policies.length === 1 ? 'policy' : 'policies'}`;
+    } else if (Array.isArray(obj.items)) {
+      subtitle = `${obj.items.length} upcoming`;
+    } else if (Array.isArray(obj.transactions)) {
+      subtitle = `${obj.transactions.length} found`;
+    }
+  } else if (tr.ok && Array.isArray(tr.result)) {
+    subtitle = `${tr.result.length} ${tr.result.length === 1 ? 'item' : 'items'}`;
+  }
+
+  return { title, subtitle, route, Icon, accent };
+}
 
 function formatCleanError(raw?: string): string {
   if (!raw) return 'Could not complete this action.';
@@ -75,9 +200,13 @@ export default function VerseAiChatScreen() {
   const [messages, setMessages] = useState<ThreadMessage[]>([]);
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
-  const [externalAi, setExternalAi] = useState(true);
   const [providerBadge, setProviderBadge] = useState('Groq Free');
   const [actionBusyId, setActionBusyId] = useState<string | null>(null);
+  const [expandedKeys, setExpandedKeys] = useState<Record<string, boolean>>({});
+
+  const toggleExpand = (key: string) => {
+    setExpandedKeys((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
 
   const scrollToEnd = () => {
     setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 80);
@@ -89,6 +218,7 @@ export default function VerseAiChatScreen() {
 
     setDraft('');
     setSending(true);
+    const startedAt = Date.now();
 
     const userMsg: ThreadMessage = {
       id: `u-${Date.now()}`,
@@ -116,7 +246,6 @@ export default function VerseAiChatScreen() {
     try {
       await streamChatRequest(historyForApi, {
         onMeta: (meta) => {
-          setExternalAi(meta.externalService);
           setProviderBadge(
             meta.providerName === 'local-ollama' ? 'Local Ollama' : 'Groq Free'
           );
@@ -149,6 +278,7 @@ export default function VerseAiChatScreen() {
           scrollToEnd();
         },
         onDone: (payload) => {
+          const durationSec = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
           setMessages((prev) =>
             prev.map((m) =>
               m.id === assistantId
@@ -156,6 +286,7 @@ export default function VerseAiChatScreen() {
                     ...m,
                     text: payload.reply || m.text,
                     streaming: false,
+                    durationSec,
                   }
                 : m
             )
@@ -164,6 +295,7 @@ export default function VerseAiChatScreen() {
         },
       });
     } catch (err) {
+      const durationSec = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
       const msg = err instanceof ApiError ? err.message : 'Unable to reach Verse AI.';
       setMessages((prev) =>
         prev.map((m) =>
@@ -173,6 +305,7 @@ export default function VerseAiChatScreen() {
                 text: msg,
                 manualFallback: true,
                 streaming: false,
+                durationSec,
               }
             : m
         )
@@ -209,7 +342,7 @@ export default function VerseAiChatScreen() {
 
   return (
     <SafeAreaView edges={['top']} style={[styles.safe, { backgroundColor: colors.bgCanvas }]}>
-      {/* Header — matches Figma 03-chat.png */}
+      {/* Header */}
       <View
         style={[
           styles.header,
@@ -246,16 +379,6 @@ export default function VerseAiChatScreen() {
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         >
-          {/* External AI privacy banner (hidden for local Ollama) */}
-          {externalAi ? (
-            <MVCard tone="warning" elevated={false} style={styles.privacyBanner}>
-              <Info size={15} color={colors.statusWarning} />
-              <Text style={[styles.privacyText, { color: colors.statusWarningInk }]}>
-                External AI active · minimal context sent only
-              </Text>
-            </MVCard>
-          ) : null}
-
           {messages.length === 0 ? (
             <MVCard elevated={false} style={styles.welcomeCard}>
               <VerseAvatar size={56} />
@@ -284,55 +407,117 @@ export default function VerseAiChatScreen() {
                 );
               }
 
+              const hasTools = Boolean(msg.toolResults && msg.toolResults.length > 0);
+              const groupExpanded = Boolean(expandedKeys[msg.id]);
+              const failedCount = msg.toolResults?.filter((t) => !t.ok).length ?? 0;
+              const toolCount = msg.toolResults?.length ?? 0;
+              const statusLabel = msg.streaming
+                ? 'Working...'
+                : failedCount > 0
+                  ? `${failedCount} failed${msg.durationSec ? ` · ${msg.durationSec}s` : ''}`
+                  : `Worked for ${msg.durationSec ?? 1}s`;
+
               return (
                 <View key={msg.id} style={styles.aiGroup}>
-                  {/* Tool Result Badges */}
-                  {msg.toolResults?.map((tr, idx) => {
-                    const obj =
-                      tr.ok && tr.result && typeof tr.result === 'object'
-                        ? (tr.result as Record<string, unknown>)
-                        : null;
-                    const detailLine = obj
-                      ? typeof obj.formattedTotalExpense === 'string'
-                        ? `Total: ${obj.formattedTotalExpense} (${String(obj.expenseCount ?? 0)} expenses)`
-                        : typeof obj.formattedAmount === 'string'
-                          ? `Amount: ${obj.formattedAmount}`
-                          : null
-                      : null;
-                    return (
-                      <MVCard
-                        key={`${msg.id}-tr-${idx}`}
-                        tone={tr.ok ? 'success' : 'danger'}
-                        elevated={false}
-                        style={styles.toolBadgeCard}
+                  {/* Whisper-quiet collapsible "Worked for Xs" toggle (expands to show tool outputs only) */}
+                  {hasTools || msg.streaming ? (
+                    <View style={styles.workedWrap}>
+                      <Pressable
+                        onPress={() => (hasTools ? toggleExpand(msg.id) : undefined)}
+                        disabled={!hasTools}
+                        hitSlop={6}
+                        style={styles.workedToggle}
+                        accessibilityRole={hasTools ? 'button' : undefined}
+                        accessibilityState={hasTools ? { expanded: groupExpanded } : undefined}
                       >
-                        {tr.ok ? (
-                          <CheckCircle2 size={15} color={colors.statusSuccess} />
-                        ) : (
-                          <AlertCircle size={15} color={colors.statusDanger} />
-                        )}
-                        <View style={styles.flex1}>
-                          <Text
-                            style={[
-                              styles.toolBadgeText,
-                              {
-                                color: tr.ok ? colors.statusSuccess : colors.statusDangerInk,
-                              },
-                            ]}
-                          >
-                            {tr.ok
-                              ? `Done · ${tr.name}`
-                              : `Failed · ${tr.name}${tr.error ? ` — ${formatCleanError(tr.error)}` : ''}`}
-                          </Text>
-                          {detailLine ? (
-                            <Text style={[styles.toolDetailText, { color: colors.textSecondary }]}>
-                              {detailLine}
-                            </Text>
-                          ) : null}
+                        {msg.streaming ? (
+                          <ActivityIndicator size={11} color={colors.textTertiary} />
+                        ) : null}
+                        <Text
+                          style={[
+                            styles.workedText,
+                            { color: failedCount > 0 ? colors.statusDanger : colors.textTertiary },
+                          ]}
+                        >
+                          {statusLabel}
+                          {hasTools && toolCount > 1 ? ` · ${toolCount} actions` : ''}
+                        </Text>
+                        {hasTools ? (
+                          groupExpanded ? (
+                            <ChevronUp size={13} color={colors.textTertiary} />
+                          ) : (
+                            <ChevronDown size={13} color={colors.textTertiary} />
+                          )
+                        ) : null}
+                      </Pressable>
+
+                      {hasTools && groupExpanded ? (
+                        <View
+                          style={[
+                            styles.actionTray,
+                            { backgroundColor: colors.bgSurface, borderColor: colors.borderDefault },
+                          ]}
+                        >
+                          {msg.toolResults!.map((tr, idx) => {
+                            const meta = getToolMeta(tr);
+                            const IconComp = meta.Icon;
+                            return (
+                              <React.Fragment key={`${msg.id}-tr-${idx}`}>
+                                {idx > 0 ? (
+                                  <View
+                                    style={[
+                                      styles.actionDivider,
+                                      { backgroundColor: colors.borderDefault },
+                                    ]}
+                                  />
+                                ) : null}
+                                <View style={styles.outputItem}>
+                                  <View style={styles.outputHead}>
+                                    {tr.ok ? (
+                                      <IconComp size={12} color={colors.textTertiary} />
+                                    ) : (
+                                      <AlertCircle size={12} color={colors.statusDanger} />
+                                    )}
+                                    <Text
+                                      style={[
+                                        styles.actionTitle,
+                                        {
+                                          color: tr.ok
+                                            ? colors.textSecondary
+                                            : colors.statusDangerInk,
+                                        },
+                                      ]}
+                                      numberOfLines={1}
+                                    >
+                                      {meta.title}
+                                      <Text style={[styles.toolNameHint, { color: colors.textTertiary }]}>
+                                        {`  ${tr.name}`}
+                                      </Text>
+                                    </Text>
+                                    {tr.ok ? (
+                                      <Check
+                                        size={12}
+                                        color={colors.statusSuccess}
+                                        strokeWidth={2.5}
+                                      />
+                                    ) : null}
+                                  </View>
+                                  {!tr.ok ? (
+                                    <Text
+                                      style={[styles.errorLine, { color: colors.statusDanger }]}
+                                      numberOfLines={2}
+                                    >
+                                      {formatCleanError(tr.error)}
+                                    </Text>
+                                  ) : null}
+                                </View>
+                              </React.Fragment>
+                            );
+                          })}
                         </View>
-                      </MVCard>
-                    );
-                  })}
+                      ) : null}
+                    </View>
+                  ) : null}
 
                   {/* Inline Safety Confirmation Cards */}
                   {msg.pendingConfirmations?.map((pc) => (
@@ -392,31 +577,49 @@ export default function VerseAiChatScreen() {
                     </MVCard>
                   ))}
 
-                  {/* Assistant Text Bubble */}
-                  {msg.text || msg.streaming ? (
+                  {/* Assistant Text Bubble (no duplicate spinner while Working... line is active) */}
+                  {msg.text ? (
                     <MVCard style={styles.aiBubble}>
-                      {msg.streaming && !msg.text ? (
-                        <ActivityIndicator size="small" color={colors.brandPrimary} />
-                      ) : (
-                        <Text style={[styles.aiText, { color: colors.textPrimary }]}>
-                          {msg.text}
-                        </Text>
-                      )}
+                      <Text style={[styles.aiText, { color: colors.textPrimary }]}>
+                        {msg.text}
+                      </Text>
                     </MVCard>
                   ) : null}
 
-                  {/* Manual Fallback Links on 429 / budget limit */}
+                  {/* Subtle Manual Navigation Strip on fallback/error */}
                   {msg.manualFallback ? (
-                    <MVCard tone="warning" elevated={false} style={styles.fallbackCard}>
-                      <Text style={[styles.fallbackTitle, { color: colors.statusWarningInk }]}>
-                        Use manual screens while AI cools down:
-                      </Text>
-                      <View style={styles.fallbackBtns}>
-                        <MVButton label="Finance" variant="outline" compact onPress={() => router.push('/(tabs)/finance')} style={styles.flex1} />
-                        <MVButton label="Diary" variant="outline" compact onPress={() => router.push('/(tabs)/diary')} style={styles.flex1} />
-                        <MVButton label="Tasks" variant="outline" compact onPress={() => router.push('/tasks')} style={styles.flex1} />
+                    <View style={styles.navStrip}>
+                      <View style={styles.navStripHead}>
+                        <Compass size={12} color={colors.textTertiary} />
+                        <Text style={[styles.navStripLabel, { color: colors.textTertiary }]}>
+                          Open manually
+                        </Text>
                       </View>
-                    </MVCard>
+                      <ScrollView
+                        horizontal
+                        showsHorizontalScrollIndicator={false}
+                        contentContainerStyle={styles.navPills}
+                      >
+                        {MANUAL_NAV_ITEMS.map(({ label, route, Icon }) => (
+                          <Pressable
+                            key={route}
+                            onPress={() => router.push(route)}
+                            style={({ pressed }) => [
+                              styles.navPill,
+                              {
+                                backgroundColor: pressed ? colors.bgSubtle : colors.bgSurface,
+                                borderColor: colors.borderDefault,
+                              },
+                            ]}
+                          >
+                            <Icon size={13} color={colors.brandPrimary} />
+                            <Text style={[styles.navPillText, { color: colors.textPrimary }]}>
+                              {label}
+                            </Text>
+                          </Pressable>
+                        ))}
+                      </ScrollView>
+                    </View>
                   ) : null}
                 </View>
               );
@@ -514,16 +717,7 @@ const styles = StyleSheet.create({
   },
   headerTitle: { fontFamily: fonts.displayBold, fontSize: 16.5 },
   headerSub: { fontFamily: fonts.bodyMedium, fontSize: 11.5 },
-  thread: { padding: spacing.lg, gap: 12, flexGrow: 1 },
-  privacyBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingVertical: 9,
-    paddingHorizontal: 12,
-    borderRadius: 10,
-  },
-  privacyText: { fontFamily: fonts.bodyMedium, fontSize: 11.5, flex: 1 },
+  thread: { padding: spacing.lg, gap: 14, flexGrow: 1 },
   welcomeCard: {
     alignItems: 'center',
     gap: 9,
@@ -541,29 +735,54 @@ const styles = StyleSheet.create({
     paddingVertical: 11,
   },
   userText: { fontFamily: fonts.bodyMedium, fontSize: 13.5, lineHeight: 19, color: '#FFFFFF' },
-  aiGroup: { gap: 8, alignItems: 'flex-start' },
+  aiGroup: { gap: 8, alignItems: 'flex-start', width: '100%' },
   aiBubble: { maxWidth: '92%', paddingHorizontal: 14, paddingVertical: 12 },
   aiText: { fontFamily: fonts.bodyRegular, fontSize: 13.5, lineHeight: 20 },
-  toolBadgeCard: {
+  workedWrap: { width: '92%', gap: 6 },
+  workedToggle: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 11,
-    paddingVertical: 8,
-    borderRadius: 10,
-    maxWidth: '94%',
+    gap: 5,
+    paddingHorizontal: 2,
+    paddingVertical: 2,
+    alignSelf: 'flex-start',
   },
-  toolBadgeText: { fontFamily: fonts.bodySemiBold, fontSize: 11.5 },
-  toolDetailText: { fontFamily: fonts.bodyMedium, fontSize: 11.5, marginTop: 1 },
+  workedText: { fontFamily: fonts.bodyMedium, fontSize: 12 },
+  actionTray: {
+    width: '100%',
+    borderRadius: 12,
+    borderWidth: 1,
+    overflow: 'hidden',
+  },
+  outputItem: { paddingHorizontal: 12, paddingVertical: 10, gap: 6 },
+  outputHead: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  actionTitle: { fontFamily: fonts.bodySemiBold, fontSize: 12, flex: 1 },
+  toolNameHint: {
+    fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
+    fontSize: 10.5,
+  },
+  actionDivider: { height: 1 },
+  errorLine: { fontFamily: fonts.bodyRegular, fontSize: 11.5, lineHeight: 16 },
   confirmCard: { width: '100%', gap: 9, padding: 14 },
   confirmHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   confirmTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   confirmTitle: { fontFamily: fonts.displayBold, fontSize: 14 },
   confirmBody: { fontFamily: fonts.bodyRegular, fontSize: 12.5, lineHeight: 18 },
   confirmBtns: { flexDirection: 'row', gap: 8 },
-  fallbackCard: { width: '100%', gap: 8, padding: 12 },
-  fallbackTitle: { fontFamily: fonts.bodySemiBold, fontSize: 12 },
-  fallbackBtns: { flexDirection: 'row', gap: 7 },
+  navStrip: { width: '100%', gap: 6, marginTop: 2 },
+  navStripHead: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 2 },
+  navStripLabel: { fontFamily: fonts.bodyMedium, fontSize: 11, letterSpacing: 0.2 },
+  navPills: { gap: 7, paddingRight: 8 },
+  navPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+  },
+  navPillText: { fontFamily: fonts.bodySemiBold, fontSize: 12 },
   footer: { paddingHorizontal: spacing.lg, paddingBottom: 12, paddingTop: 6, gap: 8 },
   chipsRow: { gap: 7 },
   chip: { borderRadius: radius.pill, borderWidth: 1, paddingHorizontal: 12, paddingVertical: 6 },

@@ -14,9 +14,9 @@ test('chatStream handles SSE parsing, fallback, and pending confirmation extract
   assert.match(src, /res\.text\(\)/);
 });
 
-test('chat screen renders external-AI notice, inline confirm/cancel, voice stub, and manual fallback links', () => {
+test('chat screen renders inline confirm/cancel, voice stub, Worked toggle, and manual fallback links', () => {
   const src = fs.readFileSync(path.join(root, 'app/(tabs)/chat.tsx'), 'utf8');
-  assert.match(src, /External AI active/);
+  assert.match(src, /Worked for/);
   assert.match(src, /Confirmation Required/);
   assert.match(src, /\/api\/safety\/pending\//);
   assert.match(src, /Voice Coming Soon/);

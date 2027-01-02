@@ -74,9 +74,9 @@ export default function MoreMenuScreen() {
           <MVSectionLabel>APPEARANCE</MVSectionLabel>
           <MVSegmentedControl<ThemePreference>
             items={[
+              { key: 'system', label: 'Auto' },
               { key: 'light', label: 'Light' },
               { key: 'dark', label: 'Dark' },
-              { key: 'system', label: 'System' },
             ]}
             value={preference}
             onChange={setPreference}
