@@ -1,4 +1,4 @@
-import { Pencil, Plus, RefreshCw } from 'lucide-react-native';
+import { Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react-native';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
@@ -33,7 +33,7 @@ import {
   getTodayDateString,
   shiftDateString,
 } from '@/lib/format';
-import type { DayJournalView } from '@/lib/types';
+import type { DayJournalView, JournalEntryItem } from '@/lib/types';
 
 type EntryType = 'EVENT' | 'NOTE' | 'REFLECTION' | 'MILESTONE';
 const MOODS = ['Energized', 'Good', 'Focused', 'Tired', 'Grateful'];
@@ -46,8 +46,9 @@ export default function DailyDiaryScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [summarizing, setSummarizing] = useState(false);
 
-  // Log Event sheet
+  // Log / Edit Event sheet
   const [logOpen, setLogOpen] = useState(false);
+  const [editingEntry, setEditingEntry] = useState<JournalEntryItem | null>(null);
   const [entryType, setEntryType] = useState<EntryType>('EVENT');
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
@@ -79,6 +80,46 @@ export default function DailyDiaryScreen() {
     loadDay();
   }, [loadDay]);
 
+  const openNewEntry = () => {
+    setEditingEntry(null);
+    setEntryType('EVENT');
+    setTitle('');
+    setContent('');
+    setMood(null);
+    setLogOpen(true);
+  };
+
+  const openEditEntry = (entry: JournalEntryItem) => {
+    setEditingEntry(entry);
+    setEntryType(entry.entryType);
+    setTitle(entry.title ?? '');
+    setContent(entry.content);
+    setMood(
+      entry.mood
+        ? MOODS.find((m) => m.toLowerCase() === entry.mood?.toLowerCase()) ?? entry.mood
+        : null
+    );
+    setLogOpen(true);
+  };
+
+  const handleDeleteEntry = (entry: JournalEntryItem) => {
+    Alert.alert('Delete Diary Entry', `Remove "${entry.title || entry.content.slice(0, 40)}"?`, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Delete',
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            await apiRequest(`/api/journal/entries/${entry.id}`, { method: 'DELETE' });
+            await loadDay(true);
+          } catch (err) {
+            Alert.alert('Delete failed', err instanceof ApiError ? err.message : 'Try again.');
+          }
+        },
+      },
+    ]);
+  };
+
   const handleSummarize = async (forceRegenerate = false) => {
     setSummarizing(true);
     try {
@@ -97,27 +138,37 @@ export default function DailyDiaryScreen() {
     }
   };
 
-  const handleLogEvent = async () => {
+  const handleSaveEntry = async () => {
     if (!content.trim()) {
       Alert.alert('Add details', 'Write what happened for this diary entry.');
       return;
     }
     setSaving(true);
     try {
-      await apiRequest('/api/journal/entries', {
-        method: 'POST',
-        body: JSON.stringify({
-          entryType,
-          title: title.trim() || undefined,
-          content: content.trim(),
-          mood: mood ?? undefined,
-          occurredAt: `${date}T${formatTimeIst(new Date().toISOString()) || '12:00'}:00+05:30`,
-        }),
-      });
+      if (editingEntry) {
+        await apiRequest(`/api/journal/entries/${editingEntry.id}`, {
+          method: 'PATCH',
+          body: JSON.stringify({
+            entryType,
+            title: title.trim() || null,
+            content: content.trim(),
+            mood: mood ?? null,
+          }),
+        });
+      } else {
+        await apiRequest('/api/journal/entries', {
+          method: 'POST',
+          body: JSON.stringify({
+            entryType,
+            title: title.trim() || undefined,
+            content: content.trim(),
+            mood: mood ?? undefined,
+            occurredAt: `${date}T${formatTimeIst(new Date().toISOString()) || '12:00'}:00+05:30`,
+          }),
+        });
+      }
       setLogOpen(false);
-      setTitle('');
-      setContent('');
-      setMood(null);
+      setEditingEntry(null);
       await loadDay(true);
     } catch (err) {
       Alert.alert('Save failed', err instanceof ApiError ? err.message : 'Try again.');
@@ -143,7 +194,6 @@ export default function DailyDiaryScreen() {
     }
   };
 
-  // Build unified chronological timeline
   const dayExpenses = day?.finance?.expenses ?? [];
   const timeline = day
     ? [
@@ -160,6 +210,7 @@ export default function DailyDiaryScreen() {
                 : ('neutral' as const),
           title: e.title || e.content.slice(0, 48),
           sub: e.mood ? `mood: ${e.mood}` : e.title ? e.content : 'Diary note',
+          entry: e,
         })),
         ...dayExpenses.map((tx) => ({
           key: `tx-${tx.id}`,
@@ -169,6 +220,7 @@ export default function DailyDiaryScreen() {
           tone: 'danger' as const,
           title: `${tx.note || tx.categoryName || 'Expense'} · -${tx.formattedAmount}`,
           sub: `${tx.categoryName ?? 'Finance'} · synced`,
+          entry: null as JournalEntryItem | null,
         })),
         ...(day.completedTasks ?? []).map((tk) => ({
           key: `tk-${tk.id}`,
@@ -178,6 +230,7 @@ export default function DailyDiaryScreen() {
           tone: 'neutral' as const,
           title: tk.title,
           sub: 'Completed from Tasks',
+          entry: null as JournalEntryItem | null,
         })),
       ].sort((a, b) => a.sortAt.localeCompare(b.sortAt))
     : [];
@@ -211,7 +264,6 @@ export default function DailyDiaryScreen() {
           </View>
         ) : day ? (
           <>
-            {/* 3-up exact backend stats row */}
             <View style={styles.statsRow}>
               <MVCard elevated={false} style={styles.statBox}>
                 <Text style={[styles.statVal, { color: colors.textPrimary }]}>
@@ -234,7 +286,6 @@ export default function DailyDiaryScreen() {
               </MVCard>
             </View>
 
-            {/* Warm Verse AI Daily Summary Card — matches Figma 05-diary.png */}
             <MVCard tone="ai" style={styles.summaryCard}>
               <View style={styles.sumTop}>
                 <View style={styles.sumTitleRow}>
@@ -299,7 +350,6 @@ export default function DailyDiaryScreen() {
               )}
             </MVCard>
 
-            {/* Unified Chronological Timeline */}
             <View style={styles.tlSection}>
               <MVSectionLabel>TIMELINE</MVSectionLabel>
               {timeline.length === 0 ? (
@@ -307,7 +357,7 @@ export default function DailyDiaryScreen() {
                   title="Your page for this day is blank"
                   subtitle="Log a morning note, milestone, or expense to build today's story."
                   actionLabel="Log First Event"
-                  onAction={() => setLogOpen(true)}
+                  onAction={openNewEntry}
                 />
               ) : (
                 timeline.map((row) => (
@@ -323,10 +373,30 @@ export default function DailyDiaryScreen() {
                           {row.title}
                         </Text>
                       </View>
-                      <Text style={[styles.tlSub, { color: colors.textTertiary }]} numberOfLines={1}>
+                      <Text style={[styles.tlSub, { color: colors.textTertiary }]} numberOfLines={2}>
                         {row.sub}
                       </Text>
                     </View>
+                    {row.entry ? (
+                      <View style={styles.rowActions}>
+                        <Pressable
+                          hitSlop={8}
+                          onPress={() => openEditEntry(row.entry!)}
+                          accessibilityLabel="Edit diary entry"
+                          style={[styles.miniBtn, { backgroundColor: colors.bgSubtle }]}
+                        >
+                          <Pencil size={13} color={colors.textSecondary} />
+                        </Pressable>
+                        <Pressable
+                          hitSlop={8}
+                          onPress={() => handleDeleteEntry(row.entry!)}
+                          accessibilityLabel="Delete diary entry"
+                          style={[styles.miniBtn, { backgroundColor: colors.bgDangerSoft }]}
+                        >
+                          <Trash2 size={13} color={colors.statusDanger} />
+                        </Pressable>
+                      </View>
+                    ) : null}
                   </MVCard>
                 ))
               )}
@@ -335,9 +405,8 @@ export default function DailyDiaryScreen() {
         ) : null}
       </ScrollView>
 
-      {/* Floating + Log Event dark pill — matches Figma 05-diary.png */}
       <Pressable
-        onPress={() => setLogOpen(true)}
+        onPress={openNewEntry}
         style={[styles.fab, { backgroundColor: colors.textPrimary }, shadows.card]}
         accessibilityRole="button"
         accessibilityLabel="Log Event"
@@ -346,8 +415,14 @@ export default function DailyDiaryScreen() {
         <Text style={[styles.fabText, { color: colors.bgSurface }]}>Log Event</Text>
       </Pressable>
 
-      {/* Log Event Modal */}
-      <MVSheetModal visible={logOpen} title="Log Diary Event" onClose={() => setLogOpen(false)}>
+      <MVSheetModal
+        visible={logOpen}
+        title={editingEntry ? 'Edit Diary Entry' : 'Log Diary Event'}
+        onClose={() => {
+          setLogOpen(false);
+          setEditingEntry(null);
+        }}
+      >
         <MVSegmentedControl<EntryType>
           items={[
             { key: 'EVENT', label: 'Event' },
@@ -402,10 +477,13 @@ export default function DailyDiaryScreen() {
             );
           })}
         </View>
-        <MVButton label="Save Entry" loading={saving} onPress={handleLogEvent} />
+        <MVButton
+          label={editingEntry ? 'Update Entry' : 'Save Entry'}
+          loading={saving}
+          onPress={handleSaveEntry}
+        />
       </MVSheetModal>
 
-      {/* Edit Summary Modal */}
       <MVSheetModal
         visible={editOpen}
         title="Edit Daily Summary"
@@ -453,6 +531,8 @@ const styles = StyleSheet.create({
   tlHead: { flexDirection: 'row', alignItems: 'center', gap: 7 },
   tlTitle: { fontFamily: fonts.bodySemiBold, fontSize: 13, flex: 1 },
   tlSub: { fontFamily: fonts.bodyRegular, fontSize: 11.5, marginTop: 2 },
+  rowActions: { flexDirection: 'row', gap: 6 },
+  miniBtn: { width: 26, height: 26, borderRadius: 7, alignItems: 'center', justifyContent: 'center' },
   fab: {
     position: 'absolute',
     right: 18,

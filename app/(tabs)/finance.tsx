@@ -1,6 +1,6 @@
 import { LinearGradient } from 'expo-linear-gradient';
-import { Coffee, Plus, Repeat, Utensils } from 'lucide-react-native';
-import React, { useCallback, useEffect, useState } from 'react';
+import { Coffee, Pencil, Plus, Repeat, Trash2, Utensils } from 'lucide-react-native';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -44,6 +44,12 @@ import type {
 
 type FinanceTab = 'today' | 'history' | 'debts' | 'recur';
 
+function minorToInputString(minor: string): string {
+  const num = Number(minor);
+  if (!Number.isFinite(num)) return '';
+  return num % 100 === 0 ? String(num / 100) : (num / 100).toFixed(2);
+}
+
 export default function FinanceScreen() {
   const { colors } = useTheme();
   const [tab, setTab] = useState<FinanceTab>('today');
@@ -58,16 +64,39 @@ export default function FinanceScreen() {
   const [rules, setRules] = useState<RecurringRuleItem[]>([]);
   const [categories, setCategories] = useState<CategoryItem[]>([]);
 
-  // Modals
+  // Transaction add/edit modal
   const [addOpen, setAddOpen] = useState(false);
+  const [editingTx, setEditingTx] = useState<TransactionItem | null>(null);
   const [txType, setTxType] = useState<'EXPENSE' | 'INCOME'>('EXPENSE');
   const [amountText, setAmountText] = useState('');
   const [noteText, setNoteText] = useState('');
+  const [txDate, setTxDate] = useState(date);
   const [categoryId, setCategoryId] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
+  // Add Debt modal
+  const [debtModalOpen, setDebtModalOpen] = useState(false);
+  const [debtTitle, setDebtTitle] = useState('');
+  const [debtLender, setDebtLender] = useState('');
+  const [debtPrincipal, setDebtPrincipal] = useState('');
+  const [debtDueDate, setDebtDueDate] = useState('');
+
+  // Pay Debt modal
   const [payDebt, setPayDebt] = useState<DebtItem | null>(null);
   const [payAmount, setPayAmount] = useState('');
+
+  // Add Recurring Rule modal
+  const [recurModalOpen, setRecurModalOpen] = useState(false);
+  const [recurTitle, setRecurTitle] = useState('');
+  const [recurType, setRecurType] = useState<'EXPENSE' | 'INCOME' | 'DEBT_PAYMENT'>('EXPENSE');
+  const [recurAmount, setRecurAmount] = useState('');
+  const [recurCadence, setRecurCadence] = useState<'MONTHLY' | 'WEEKLY' | 'YEARLY'>('MONTHLY');
+  const [recurNextDue, setRecurNextDue] = useState(getTodayDateString());
+
+  const catMap = useMemo(
+    () => new Map(categories.map((c) => [c.id, c.name])),
+    [categories]
+  );
 
   const loadData = useCallback(
     async (isRefresh = false) => {
@@ -101,6 +130,45 @@ export default function FinanceScreen() {
     loadData();
   }, [loadData]);
 
+  const openAddTx = () => {
+    setEditingTx(null);
+    setTxType('EXPENSE');
+    setAmountText('');
+    setNoteText('');
+    setTxDate(date);
+    setCategoryId(null);
+    setAddOpen(true);
+  };
+
+  const openEditTx = (tx: TransactionItem) => {
+    setEditingTx(tx);
+    setTxType(tx.type === 'INCOME' ? 'INCOME' : 'EXPENSE');
+    setAmountText(minorToInputString(tx.amountMinor));
+    setNoteText(tx.note ?? '');
+    setTxDate(tx.localDate ?? tx.occurredAt.slice(0, 10));
+    setCategoryId(tx.categoryId);
+    setAddOpen(true);
+  };
+
+  const handleHeaderAdd = () => {
+    if (tab === 'debts') {
+      setDebtTitle('');
+      setDebtLender('');
+      setDebtPrincipal('');
+      setDebtDueDate('');
+      setDebtModalOpen(true);
+    } else if (tab === 'recur') {
+      setRecurTitle('');
+      setRecurType('EXPENSE');
+      setRecurAmount('');
+      setRecurCadence('MONTHLY');
+      setRecurNextDue(getTodayDateString());
+      setRecurModalOpen(true);
+    } else {
+      openAddTx();
+    }
+  };
+
   const handleSaveTx = async () => {
     const amountMinor = parseRupeesToMinor(amountText);
     if (!amountMinor) {
@@ -109,19 +177,82 @@ export default function FinanceScreen() {
     }
     setSubmitting(true);
     try {
-      await apiRequest('/api/finance/transactions', {
+      if (editingTx) {
+        await apiRequest(`/api/finance/transactions/${editingTx.id}`, {
+          method: 'PATCH',
+          body: JSON.stringify({
+            type: editingTx.type === 'DEBT_PAYMENT' ? 'DEBT_PAYMENT' : txType,
+            amountMinor,
+            currency: 'INR',
+            categoryId: categoryId ?? null,
+            note: noteText.trim() || null,
+            occurredAt: `${txDate || date}T12:00:00+05:30`,
+          }),
+        });
+      } else {
+        await apiRequest('/api/finance/transactions', {
+          method: 'POST',
+          body: JSON.stringify({
+            type: txType,
+            amountMinor,
+            currency: 'INR',
+            categoryId: categoryId ?? undefined,
+            note: noteText.trim() || undefined,
+            occurredAt: `${txDate || date}T12:00:00+05:30`,
+          }),
+        });
+      }
+      setAddOpen(false);
+      setEditingTx(null);
+      await loadData(true);
+    } catch (err) {
+      Alert.alert('Save failed', err instanceof ApiError ? err.message : 'Try again.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleDeleteTx = (tx: TransactionItem) => {
+    Alert.alert(
+      'Archive Transaction',
+      `Remove "${tx.note || tx.categoryName || tx.formattedAmount}" (${tx.formattedAmount})?`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await apiRequest(`/api/finance/transactions/${tx.id}`, { method: 'DELETE' });
+              await loadData(true);
+            } catch (err) {
+              Alert.alert('Delete failed', err instanceof ApiError ? err.message : 'Try again.');
+            }
+          },
+        },
+      ]
+    );
+  };
+
+  const handleCreateDebt = async () => {
+    const principalMinor = parseRupeesToMinor(debtPrincipal);
+    if (!debtTitle.trim() || !principalMinor) {
+      Alert.alert('Missing details', 'Enter a title and principal amount in ₹.');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      await apiRequest('/api/finance/debts', {
         method: 'POST',
         body: JSON.stringify({
-          type: txType,
-          amountMinor,
-          categoryId: categoryId ?? undefined,
-          note: noteText.trim() || undefined,
-          occurredAt: `${date}T12:00:00+05:30`,
+          title: debtTitle.trim(),
+          lender: debtLender.trim() || undefined,
+          principalMinor,
+          currency: 'INR',
+          dueDate: debtDueDate.trim() || undefined,
         }),
       });
-      setAddOpen(false);
-      setAmountText('');
-      setNoteText('');
+      setDebtModalOpen(false);
       await loadData(true);
     } catch (err) {
       Alert.alert('Save failed', err instanceof ApiError ? err.message : 'Try again.');
@@ -141,13 +272,41 @@ export default function FinanceScreen() {
     try {
       await apiRequest('/api/finance/debts/pay', {
         method: 'POST',
-        body: JSON.stringify({ debtId: payDebt.id, amountMinor }),
+        body: JSON.stringify({ debtId: payDebt.id, amountMinor, currency: 'INR' }),
       });
       setPayDebt(null);
       setPayAmount('');
       await loadData(true);
     } catch (err) {
       Alert.alert('Payment failed', err instanceof ApiError ? err.message : 'Check amount.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleCreateRecur = async () => {
+    const amountMinor = parseRupeesToMinor(recurAmount);
+    if (!recurTitle.trim() || !amountMinor || !/^\d{4}-\d{2}-\d{2}$/.test(recurNextDue.trim())) {
+      Alert.alert('Missing details', 'Enter title, amount in ₹, and next due date (YYYY-MM-DD).');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      await apiRequest('/api/finance/recurring', {
+        method: 'POST',
+        body: JSON.stringify({
+          title: recurTitle.trim(),
+          type: recurType,
+          amountMinor,
+          currency: 'INR',
+          cadence: recurCadence,
+          nextDueDate: recurNextDue.trim(),
+        }),
+      });
+      setRecurModalOpen(false);
+      await loadData(true);
+    } catch (err) {
+      Alert.alert('Save failed', err instanceof ApiError ? err.message : 'Try again.');
     } finally {
       setSubmitting(false);
     }
@@ -161,6 +320,9 @@ export default function FinanceScreen() {
       Alert.alert('Update failed', err instanceof ApiError ? err.message : 'Try again.');
     }
   };
+
+  const resolveCategoryLabel = (tx: TransactionItem) =>
+    tx.categoryName ?? (tx.categoryId ? catMap.get(tx.categoryId) : null) ?? 'Uncategorized';
 
   const totalMinorBig = BigInt(daily?.totalExpenseMinor ?? '0');
   const firstActiveDebt = debts.find((d) => d.status === 'ACTIVE');
@@ -182,9 +344,9 @@ export default function FinanceScreen() {
         <View style={styles.header}>
           <Text style={[styles.title, { color: colors.textPrimary }]}>Finance</Text>
           <MVButton
-            label="+ Add"
+            label="Add"
             compact
-            onPress={() => setAddOpen(true)}
+            onPress={handleHeaderAdd}
             leftIcon={<Plus size={14} color="#FFFFFF" />}
           />
         </View>
@@ -212,7 +374,6 @@ export default function FinanceScreen() {
               onNext={() => setDate((d) => shiftDateString(d, 1))}
             />
 
-            {/* Botanical-Teal Hero Card — matches Figma 04-finance.png */}
             <LinearGradient
               colors={[colors.brandHeroStart, colors.brandHeroEnd]}
               start={{ x: 0, y: 0 }}
@@ -227,7 +388,6 @@ export default function FinanceScreen() {
               </Text>
             </LinearGradient>
 
-            {/* Category Breakdown */}
             {daily && (daily.breakdown?.length ?? 0) > 0 ? (
               <MVCard style={styles.cardGap}>
                 <MVSectionLabel>CATEGORY BREAKDOWN</MVSectionLabel>
@@ -263,7 +423,6 @@ export default function FinanceScreen() {
               </MVCard>
             ) : null}
 
-            {/* Daily Expenses List */}
             {daily && (daily.expenses?.length ?? 0) > 0 ? (
               <MVCard style={styles.cardGap}>
                 <MVSectionLabel>EXPENSES ON THIS DAY</MVSectionLabel>
@@ -285,15 +444,35 @@ export default function FinanceScreen() {
                       </View>
                       <View style={styles.flex1}>
                         <Text style={[styles.txTitle, { color: colors.textPrimary }]}>
-                          {tx.note || tx.categoryName || 'Expense'}
+                          {tx.note || resolveCategoryLabel(tx)}
                         </Text>
                         <Text style={[styles.txSub, { color: colors.textTertiary }]}>
-                          {tx.categoryName ?? 'Uncategorized'} · {formatTimeIst(tx.occurredAt)} IST
+                          {resolveCategoryLabel(tx)} · {formatTimeIst(tx.occurredAt)} IST
                         </Text>
                       </View>
-                      <Text style={[styles.txAmt, { color: colors.statusDanger }]}>
-                        -{tx.formattedAmount}
-                      </Text>
+                      <View style={styles.txRight}>
+                        <Text style={[styles.txAmt, { color: colors.statusDanger }]}>
+                          -{tx.formattedAmount}
+                        </Text>
+                        <View style={styles.rowActions}>
+                          <Pressable
+                            hitSlop={8}
+                            onPress={() => openEditTx(tx)}
+                            accessibilityLabel="Edit expense"
+                            style={[styles.miniBtn, { backgroundColor: colors.bgSubtle }]}
+                          >
+                            <Pencil size={13} color={colors.textSecondary} />
+                          </Pressable>
+                          <Pressable
+                            hitSlop={8}
+                            onPress={() => handleDeleteTx(tx)}
+                            accessibilityLabel="Delete expense"
+                            style={[styles.miniBtn, { backgroundColor: colors.bgDangerSoft }]}
+                          >
+                            <Trash2 size={13} color={colors.statusDanger} />
+                          </Pressable>
+                        </View>
+                      </View>
                     </View>
                   </React.Fragment>
                 ))}
@@ -301,13 +480,12 @@ export default function FinanceScreen() {
             ) : (
               <MVEmptyState
                 title="No expenses logged on this date"
-                subtitle="Tap + Add to log an expense or tell Verse AI what you spent."
+                subtitle="Tap Add to log an expense or tell Verse AI what you spent."
                 actionLabel="Add Expense"
-                onAction={() => setAddOpen(true)}
+                onAction={openAddTx}
               />
             )}
 
-            {/* Active Debt preview */}
             {firstActiveDebt ? (
               <MVCard style={styles.debtPreview}>
                 <View style={styles.flex1}>
@@ -332,8 +510,8 @@ export default function FinanceScreen() {
             <MVEmptyState
               title="No transactions yet"
               subtitle="Log your first income or expense to build your ledger."
-              actionLabel="+ Add"
-              onAction={() => setAddOpen(true)}
+              actionLabel="Add Entry"
+              onAction={openAddTx}
             />
           ) : (
             <MVCard style={styles.cardGap}>
@@ -344,21 +522,41 @@ export default function FinanceScreen() {
                   <View style={styles.txRow}>
                     <View style={styles.flex1}>
                       <Text style={[styles.txTitle, { color: colors.textPrimary }]}>
-                        {tx.note || tx.categoryName || tx.type}
+                        {tx.note || resolveCategoryLabel(tx)}
                       </Text>
                       <Text style={[styles.txSub, { color: colors.textTertiary }]}>
-                        {tx.occurredAt.slice(0, 10)} · {tx.categoryName ?? tx.type}
+                        {tx.localDate ?? tx.occurredAt.slice(0, 10)} · {resolveCategoryLabel(tx)}
                       </Text>
                     </View>
-                    <Text
-                      style={[
-                        styles.txAmt,
-                        { color: tx.type === 'INCOME' ? colors.statusSuccess : colors.statusDanger },
-                      ]}
-                    >
-                      {tx.type === 'INCOME' ? '+' : '-'}
-                      {tx.formattedAmount}
-                    </Text>
+                    <View style={styles.txRight}>
+                      <Text
+                        style={[
+                          styles.txAmt,
+                          { color: tx.type === 'INCOME' ? colors.statusSuccess : colors.statusDanger },
+                        ]}
+                      >
+                        {tx.type === 'INCOME' ? '+' : '-'}
+                        {tx.formattedAmount}
+                      </Text>
+                      <View style={styles.rowActions}>
+                        <Pressable
+                          hitSlop={8}
+                          onPress={() => openEditTx(tx)}
+                          accessibilityLabel="Edit transaction"
+                          style={[styles.miniBtn, { backgroundColor: colors.bgSubtle }]}
+                        >
+                          <Pencil size={13} color={colors.textSecondary} />
+                        </Pressable>
+                        <Pressable
+                          hitSlop={8}
+                          onPress={() => handleDeleteTx(tx)}
+                          accessibilityLabel="Delete transaction"
+                          style={[styles.miniBtn, { backgroundColor: colors.bgDangerSoft }]}
+                        >
+                          <Trash2 size={13} color={colors.statusDanger} />
+                        </Pressable>
+                      </View>
+                    </View>
                   </View>
                 </React.Fragment>
               ))}
@@ -375,14 +573,19 @@ export default function FinanceScreen() {
               </Text>
             </MVCard>
             {debts.length === 0 ? (
-              <MVEmptyState title="Debt-free!" subtitle="No active debts recorded right now." />
+              <MVEmptyState
+                title="Debt-free!"
+                subtitle="No active debts recorded right now."
+                actionLabel="Add Debt"
+                onAction={handleHeaderAdd}
+              />
             ) : (
               debts.map((debt) => (
                 <MVCard key={debt.id} style={styles.debtPreview}>
                   <View style={styles.flex1}>
                     <Text style={[styles.txTitle, { color: colors.textPrimary }]}>{debt.title}</Text>
                     <Text style={[styles.txSub, { color: colors.textTertiary }]}>
-                      {debt.formattedRemaining} · {debt.status}
+                      {debt.formattedRemaining} · {debt.lender ? `${debt.lender} · ` : ''}{debt.status}
                     </Text>
                   </View>
                   {debt.status === 'ACTIVE' ? (
@@ -397,7 +600,9 @@ export default function FinanceScreen() {
         ) : rules.length === 0 ? (
           <MVEmptyState
             title="No recurring rules"
-            subtitle="Add monthly salary, rent, or EMIs from the backend or Verse AI."
+            subtitle="Add monthly salary, rent, or EMIs to track them automatically."
+            actionLabel="Add Rule"
+            onAction={handleHeaderAdd}
           />
         ) : (
           rules.map((rule) => (
@@ -422,8 +627,15 @@ export default function FinanceScreen() {
         )}
       </ScrollView>
 
-      {/* Add Transaction Modal */}
-      <MVSheetModal visible={addOpen} title="Add Transaction" onClose={() => setAddOpen(false)}>
+      {/* Add / Edit Transaction Modal */}
+      <MVSheetModal
+        visible={addOpen}
+        title={editingTx ? 'Edit Transaction' : 'Add Transaction'}
+        onClose={() => {
+          setAddOpen(false);
+          setEditingTx(null);
+        }}
+      >
         <MVSegmentedControl<'EXPENSE' | 'INCOME'>
           items={[
             { key: 'EXPENSE', label: 'Expense' },
@@ -464,6 +676,16 @@ export default function FinanceScreen() {
             { backgroundColor: colors.bgSurface, borderColor: colors.borderStrong, color: colors.textPrimary },
           ]}
         />
+        <TextInput
+          value={txDate}
+          onChangeText={setTxDate}
+          placeholder="Date YYYY-MM-DD"
+          placeholderTextColor={colors.textTertiary}
+          style={[
+            styles.input,
+            { backgroundColor: colors.bgSurface, borderColor: colors.borderStrong, color: colors.textPrimary },
+          ]}
+        />
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
           {filteredCats.map((cat) => {
             const active = categoryId === cat.id;
@@ -486,7 +708,41 @@ export default function FinanceScreen() {
             );
           })}
         </ScrollView>
-        <MVButton label="Save Entry" loading={submitting} onPress={handleSaveTx} />
+        <MVButton label={editingTx ? 'Update Entry' : 'Save Entry'} loading={submitting} onPress={handleSaveTx} />
+      </MVSheetModal>
+
+      {/* Add Debt Modal */}
+      <MVSheetModal visible={debtModalOpen} title="Add Debt" onClose={() => setDebtModalOpen(false)}>
+        <TextInput
+          value={debtTitle}
+          onChangeText={setDebtTitle}
+          placeholder="Debt title (e.g. Bike Loan)"
+          placeholderTextColor={colors.textTertiary}
+          style={[styles.input, { backgroundColor: colors.bgSurface, borderColor: colors.borderStrong, color: colors.textPrimary }]}
+        />
+        <TextInput
+          value={debtLender}
+          onChangeText={setDebtLender}
+          placeholder="Lender (optional)"
+          placeholderTextColor={colors.textTertiary}
+          style={[styles.input, { backgroundColor: colors.bgSurface, borderColor: colors.borderStrong, color: colors.textPrimary }]}
+        />
+        <TextInput
+          value={debtPrincipal}
+          onChangeText={setDebtPrincipal}
+          placeholder="Principal amount in ₹"
+          placeholderTextColor={colors.textTertiary}
+          keyboardType="decimal-pad"
+          style={[styles.input, { backgroundColor: colors.bgSurface, borderColor: colors.borderStrong, color: colors.textPrimary }]}
+        />
+        <TextInput
+          value={debtDueDate}
+          onChangeText={setDebtDueDate}
+          placeholder="Due date YYYY-MM-DD (optional)"
+          placeholderTextColor={colors.textTertiary}
+          style={[styles.input, { backgroundColor: colors.bgSurface, borderColor: colors.borderStrong, color: colors.textPrimary }]}
+        />
+        <MVButton label="Save Debt" loading={submitting} onPress={handleCreateDebt} />
       </MVSheetModal>
 
       {/* Pay Debt Modal */}
@@ -510,6 +766,55 @@ export default function FinanceScreen() {
           ]}
         />
         <MVButton label="Record Payment" loading={submitting} onPress={handlePayDebt} />
+      </MVSheetModal>
+
+      {/* Add Recurring Rule Modal */}
+      <MVSheetModal
+        visible={recurModalOpen}
+        title="Add Recurring Rule"
+        onClose={() => setRecurModalOpen(false)}
+      >
+        <MVSegmentedControl<'EXPENSE' | 'INCOME' | 'DEBT_PAYMENT'>
+          items={[
+            { key: 'EXPENSE', label: 'Expense' },
+            { key: 'INCOME', label: 'Income' },
+            { key: 'DEBT_PAYMENT', label: 'EMI' },
+          ]}
+          value={recurType}
+          onChange={setRecurType}
+        />
+        <TextInput
+          value={recurTitle}
+          onChangeText={setRecurTitle}
+          placeholder="Title (e.g. Monthly Rent, Salary)"
+          placeholderTextColor={colors.textTertiary}
+          style={[styles.input, { backgroundColor: colors.bgSurface, borderColor: colors.borderStrong, color: colors.textPrimary }]}
+        />
+        <TextInput
+          value={recurAmount}
+          onChangeText={setRecurAmount}
+          placeholder="Amount in ₹"
+          placeholderTextColor={colors.textTertiary}
+          keyboardType="decimal-pad"
+          style={[styles.input, { backgroundColor: colors.bgSurface, borderColor: colors.borderStrong, color: colors.textPrimary }]}
+        />
+        <MVSegmentedControl<'MONTHLY' | 'WEEKLY' | 'YEARLY'>
+          items={[
+            { key: 'WEEKLY', label: 'Weekly' },
+            { key: 'MONTHLY', label: 'Monthly' },
+            { key: 'YEARLY', label: 'Yearly' },
+          ]}
+          value={recurCadence}
+          onChange={setRecurCadence}
+        />
+        <TextInput
+          value={recurNextDue}
+          onChangeText={setRecurNextDue}
+          placeholder="Next due date YYYY-MM-DD"
+          placeholderTextColor={colors.textTertiary}
+          style={[styles.input, { backgroundColor: colors.bgSurface, borderColor: colors.borderStrong, color: colors.textPrimary }]}
+        />
+        <MVButton label="Save Rule" loading={submitting} onPress={handleCreateRecur} />
       </MVSheetModal>
     </SafeAreaView>
   );
@@ -539,7 +844,10 @@ const styles = StyleSheet.create({
   txIcon: { width: 36, height: 36, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
   txTitle: { fontFamily: fonts.bodySemiBold, fontSize: 13.5 },
   txSub: { fontFamily: fonts.bodyRegular, fontSize: 11.5, marginTop: 1 },
+  txRight: { alignItems: 'flex-end', gap: 5 },
   txAmt: { fontFamily: fonts.displayBold, fontSize: 13.5 },
+  rowActions: { flexDirection: 'row', gap: 6 },
+  miniBtn: { width: 26, height: 26, borderRadius: 7, alignItems: 'center', justifyContent: 'center' },
   debtPreview: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 14 },
   debtTotal: { gap: 4, padding: 16 },
   debtLabel: { fontFamily: fonts.bodySemiBold, fontSize: 10, letterSpacing: 0.6 },

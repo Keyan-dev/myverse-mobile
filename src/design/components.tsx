@@ -9,10 +9,10 @@ import {
   Wallet,
   X,
 } from 'lucide-react-native';
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
-  KeyboardAvoidingView,
+  Keyboard,
   Modal,
   Platform,
   Pressable,
@@ -355,17 +355,50 @@ export function MVSheetModal({
   children: React.ReactNode;
 }) {
   const { colors } = useTheme();
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
+
+  useEffect(() => {
+    if (!visible) {
+      setKeyboardHeight(0);
+      return;
+    }
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const showSub = Keyboard.addListener(showEvent, (e) => {
+      setKeyboardHeight(e.endCoordinates?.height ?? 0);
+    });
+    const hideSub = Keyboard.addListener(hideEvent, () => {
+      setKeyboardHeight(0);
+    });
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, [visible]);
+
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        style={styles.modalOverlay}
+    <Modal
+      visible={visible}
+      transparent
+      animationType="slide"
+      statusBarTranslucent
+      onRequestClose={onClose}
+    >
+      <View
+        style={[
+          styles.modalOverlay,
+          { paddingBottom: keyboardHeight > 0 ? keyboardHeight : 0 },
+        ]}
       >
         <Pressable style={styles.modalBackdrop} onPress={onClose} />
         <View
           style={[
             styles.modalSheet,
-            { backgroundColor: colors.bgCanvas, borderColor: colors.borderDefault },
+            {
+              backgroundColor: colors.bgCanvas,
+              borderColor: colors.borderDefault,
+              paddingBottom: keyboardHeight > 0 ? spacing.lg : spacing.xxl,
+            },
           ]}
         >
           <View style={styles.modalHeader}>
@@ -386,7 +419,7 @@ export function MVSheetModal({
             {children}
           </ScrollView>
         </View>
-      </KeyboardAvoidingView>
+      </View>
     </Modal>
   );
 }

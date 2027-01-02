@@ -2,8 +2,10 @@ import {
   AlertCircle,
   CheckCircle2,
   Circle,
+  Pencil,
   Plus,
   Repeat,
+  Trash2,
 } from 'lucide-react-native';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
@@ -47,8 +49,10 @@ export default function TasksScreen() {
   const [reminders, setReminders] = useState<ReminderItem[]>([]);
 
   const [addOpen, setAddOpen] = useState(false);
+  const [editingTask, setEditingTask] = useState<TaskItem | null>(null);
   const [addKind, setAddKind] = useState<'TASK' | 'REMINDER'>('TASK');
   const [title, setTitle] = useState('');
+  const [notes, setNotes] = useState('');
   const [dueDate, setDueDate] = useState(getTodayDateString());
   const [priority, setPriority] = useState<'LOW' | 'MEDIUM' | 'HIGH'>('MEDIUM');
   const [cadence, setCadence] = useState<'NONE' | 'DAILY' | 'WEEKLY' | 'MONTHLY' | 'YEARLY'>('NONE');
@@ -78,6 +82,27 @@ export default function TasksScreen() {
     loadData();
   }, [loadData]);
 
+  const openAdd = () => {
+    setEditingTask(null);
+    setAddKind(tab === 'reminders' ? 'REMINDER' : 'TASK');
+    setTitle('');
+    setNotes('');
+    setDueDate(getTodayDateString());
+    setPriority('MEDIUM');
+    setCadence('NONE');
+    setAddOpen(true);
+  };
+
+  const openEditTask = (t: TaskItem) => {
+    setEditingTask(t);
+    setAddKind('TASK');
+    setTitle(t.title);
+    setNotes(t.notes ?? '');
+    setDueDate(t.dueAt ? t.dueAt.slice(0, 10) : '');
+    setPriority(t.priority);
+    setAddOpen(true);
+  };
+
   const handleCompleteTask = async (id: string) => {
     await apiRequest(`/api/tasks/${id}/complete`, { method: 'POST' });
     await loadData(true);
@@ -88,25 +113,72 @@ export default function TasksScreen() {
     await loadData(true);
   };
 
+  const handleDeleteTask = (t: TaskItem) => {
+    Alert.alert('Delete Task', `Remove "${t.title}"?`, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Delete',
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            await apiRequest(`/api/tasks/${t.id}`, { method: 'DELETE' });
+            await loadData(true);
+          } catch (err) {
+            Alert.alert('Delete failed', err instanceof ApiError ? err.message : 'Try again.');
+          }
+        },
+      },
+    ]);
+  };
+
   const handleCompleteReminder = async (id: string) => {
     await apiRequest(`/api/reminders/${id}/complete`, { method: 'POST' });
     await loadData(true);
   };
 
-  const handleCreate = async () => {
+  const handleDeleteReminder = (r: { id: string; title: string }) => {
+    Alert.alert('Delete Reminder', `Remove "${r.title}"?`, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Delete',
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            await apiRequest(`/api/reminders/${r.id}`, { method: 'DELETE' });
+            await loadData(true);
+          } catch (err) {
+            Alert.alert('Delete failed', err instanceof ApiError ? err.message : 'Try again.');
+          }
+        },
+      },
+    ]);
+  };
+
+  const handleSave = async () => {
     if (!title.trim()) {
       Alert.alert('Missing title', 'Enter a short title.');
       return;
     }
     setSaving(true);
     try {
-      if (addKind === 'TASK') {
+      if (editingTask) {
+        await apiRequest(`/api/tasks/${editingTask.id}`, {
+          method: 'PATCH',
+          body: JSON.stringify({
+            title: title.trim(),
+            notes: notes.trim() || null,
+            priority,
+            dueAt: dueDate.trim() ? `${dueDate.trim()}T18:00:00+05:30` : null,
+          }),
+        });
+      } else if (addKind === 'TASK') {
         await apiRequest('/api/tasks', {
           method: 'POST',
           body: JSON.stringify({
             title: title.trim(),
+            notes: notes.trim() || undefined,
             priority,
-            dueAt: dueDate ? `${dueDate}T18:00:00+05:30` : undefined,
+            dueAt: dueDate.trim() ? `${dueDate.trim()}T18:00:00+05:30` : undefined,
           }),
         });
       } else {
@@ -115,15 +187,15 @@ export default function TasksScreen() {
           body: JSON.stringify({
             title: title.trim(),
             cadence,
-            dueAt: `${dueDate || getTodayDateString()}T09:00:00+05:30`,
+            dueAt: `${dueDate.trim() || getTodayDateString()}T09:00:00+05:30`,
           }),
         });
       }
       setAddOpen(false);
-      setTitle('');
+      setEditingTask(null);
       await loadData(true);
     } catch (err) {
-      Alert.alert('Create failed', err instanceof ApiError ? err.message : 'Check fields.');
+      Alert.alert('Save failed', err instanceof ApiError ? err.message : 'Check fields.');
     } finally {
       setSaving(false);
     }
@@ -139,9 +211,9 @@ export default function TasksScreen() {
         title="Tasks & Reminders"
         right={
           <MVButton
-            label="+ Add"
+            label="Add"
             compact
-            onPress={() => setAddOpen(true)}
+            onPress={openAdd}
             leftIcon={<Plus size={14} color="#FFFFFF" />}
           />
         }
@@ -216,6 +288,8 @@ export default function TasksScreen() {
                 <MVEmptyState
                   title="All clear for the next 30 days!"
                   subtitle="Add a task or recurring reminder to stay ahead."
+                  actionLabel="Add Task"
+                  onAction={openAdd}
                 />
               ) : (
                 nextItems.map((item) => {
@@ -265,7 +339,13 @@ export default function TasksScreen() {
                     <View style={styles.flex1}>
                       <Text style={[styles.rowTitle, { color: colors.textSecondary }]}>{t.title}</Text>
                     </View>
-                    <MVBadge label="Done" tone="success" />
+                    <Pressable
+                      hitSlop={8}
+                      onPress={() => handleDeleteTask(t)}
+                      style={[styles.miniBtn, { backgroundColor: colors.bgDangerSoft }]}
+                    >
+                      <Trash2 size={13} color={colors.statusDanger} />
+                    </Pressable>
                   </MVCard>
                 ))}
               </View>
@@ -280,7 +360,12 @@ export default function TasksScreen() {
           </>
         ) : tab === 'tasks' ? (
           tasks.length === 0 ? (
-            <MVEmptyState title="No tasks yet" subtitle="Tap + Add to create your first task." />
+            <MVEmptyState
+              title="No tasks yet"
+              subtitle="Tap Add to create your first task."
+              actionLabel="Add Task"
+              onAction={openAdd}
+            />
           ) : (
             tasks.map((t) => (
               <MVCard key={t.id} style={styles.itemRow}>
@@ -307,14 +392,37 @@ export default function TasksScreen() {
                   </Text>
                   <Text style={[styles.rowSub, { color: colors.textTertiary }]}>
                     {t.priority} · {t.dueAt ? t.dueAt.slice(0, 10) : 'No due date'}
+                    {t.notes ? ` · ${t.notes}` : ''}
                   </Text>
                 </View>
-                <MVBadge label={t.status} tone={t.status === 'DONE' ? 'success' : 'neutral'} />
+                <View style={styles.rowActions}>
+                  <Pressable
+                    hitSlop={8}
+                    onPress={() => openEditTask(t)}
+                    accessibilityLabel="Edit task"
+                    style={[styles.miniBtn, { backgroundColor: colors.bgSubtle }]}
+                  >
+                    <Pencil size={13} color={colors.textSecondary} />
+                  </Pressable>
+                  <Pressable
+                    hitSlop={8}
+                    onPress={() => handleDeleteTask(t)}
+                    accessibilityLabel="Delete task"
+                    style={[styles.miniBtn, { backgroundColor: colors.bgDangerSoft }]}
+                  >
+                    <Trash2 size={13} color={colors.statusDanger} />
+                  </Pressable>
+                </View>
               </MVCard>
             ))
           )
         ) : reminders.length === 0 ? (
-          <MVEmptyState title="No reminders yet" subtitle="Add recurring bill or renewal reminders." />
+          <MVEmptyState
+            title="No reminders yet"
+            subtitle="Add recurring bill or renewal reminders."
+            actionLabel="Add Reminder"
+            onAction={openAdd}
+          />
         ) : (
           reminders.map((r) => (
             <MVCard key={r.id} style={styles.itemRow}>
@@ -325,30 +433,49 @@ export default function TasksScreen() {
                   {r.cadence} · Next {r.dueAt.slice(0, 10)}
                 </Text>
               </View>
-              {r.status === 'ACTIVE' ? (
-                <MVButton
-                  label="Done"
-                  variant="soft"
-                  compact
-                  onPress={() => handleCompleteReminder(r.id)}
-                />
-              ) : (
-                <MVBadge label="DONE" tone="success" />
-              )}
+              <View style={styles.rowActions}>
+                {r.status === 'ACTIVE' ? (
+                  <MVButton
+                    label="Done"
+                    variant="soft"
+                    compact
+                    onPress={() => handleCompleteReminder(r.id)}
+                  />
+                ) : (
+                  <MVBadge label="DONE" tone="success" />
+                )}
+                <Pressable
+                  hitSlop={8}
+                  onPress={() => handleDeleteReminder(r)}
+                  accessibilityLabel="Delete reminder"
+                  style={[styles.miniBtn, { backgroundColor: colors.bgDangerSoft }]}
+                >
+                  <Trash2 size={13} color={colors.statusDanger} />
+                </Pressable>
+              </View>
             </MVCard>
           ))
         )}
       </ScrollView>
 
-      <MVSheetModal visible={addOpen} title="Add Task or Reminder" onClose={() => setAddOpen(false)}>
-        <MVSegmentedControl<'TASK' | 'REMINDER'>
-          items={[
-            { key: 'TASK', label: 'Task' },
-            { key: 'REMINDER', label: 'Reminder' },
-          ]}
-          value={addKind}
-          onChange={setAddKind}
-        />
+      <MVSheetModal
+        visible={addOpen}
+        title={editingTask ? 'Edit Task' : 'Add Task or Reminder'}
+        onClose={() => {
+          setAddOpen(false);
+          setEditingTask(null);
+        }}
+      >
+        {!editingTask ? (
+          <MVSegmentedControl<'TASK' | 'REMINDER'>
+            items={[
+              { key: 'TASK', label: 'Task' },
+              { key: 'REMINDER', label: 'Reminder' },
+            ]}
+            value={addKind}
+            onChange={setAddKind}
+          />
+        ) : null}
         <TextInput
           value={title}
           onChangeText={setTitle}
@@ -359,10 +486,23 @@ export default function TasksScreen() {
             { backgroundColor: colors.bgSurface, borderColor: colors.borderStrong, color: colors.textPrimary },
           ]}
         />
+        {addKind === 'TASK' ? (
+          <TextInput
+            value={notes}
+            onChangeText={setNotes}
+            placeholder="Notes (optional)"
+            placeholderTextColor={colors.textTertiary}
+            multiline
+            style={[
+              styles.input,
+              { backgroundColor: colors.bgSurface, borderColor: colors.borderStrong, color: colors.textPrimary, minHeight: 72, textAlignVertical: 'top' },
+            ]}
+          />
+        ) : null}
         <TextInput
           value={dueDate}
           onChangeText={setDueDate}
-          placeholder="YYYY-MM-DD"
+          placeholder="Due date YYYY-MM-DD"
           placeholderTextColor={colors.textTertiary}
           style={[
             styles.input,
@@ -380,17 +520,19 @@ export default function TasksScreen() {
             onChange={setPriority}
           />
         ) : (
-          <MVSegmentedControl<'NONE' | 'MONTHLY' | 'YEARLY'>
+          <MVSegmentedControl<'NONE' | 'DAILY' | 'WEEKLY' | 'MONTHLY' | 'YEARLY'>
             items={[
               { key: 'NONE', label: 'Once' },
-              { key: 'MONTHLY', label: 'Monthly' },
-              { key: 'YEARLY', label: 'Yearly' },
+              { key: 'DAILY', label: 'Daily' },
+              { key: 'WEEKLY', label: 'Wk' },
+              { key: 'MONTHLY', label: 'Mo' },
+              { key: 'YEARLY', label: 'Yr' },
             ]}
-            value={cadence === 'DAILY' || cadence === 'WEEKLY' ? 'NONE' : cadence}
+            value={cadence}
             onChange={setCadence}
           />
         )}
-        <MVButton label="Save" loading={saving} onPress={handleCreate} />
+        <MVButton label={editingTask ? 'Update Task' : 'Save'} loading={saving} onPress={handleSave} />
       </MVSheetModal>
     </SafeAreaView>
   );
@@ -408,6 +550,8 @@ const styles = StyleSheet.create({
   itemRow: { flexDirection: 'row', alignItems: 'center', gap: 11, padding: 13 },
   rowTitle: { fontFamily: fonts.bodySemiBold, fontSize: 13.5 },
   rowSub: { fontFamily: fonts.bodyRegular, fontSize: 11.5, marginTop: 1 },
+  rowActions: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  miniBtn: { width: 28, height: 28, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
   tipCard: { padding: 12 },
   tipText: { fontFamily: fonts.bodyMedium, fontSize: 12, lineHeight: 17 },
   input: {

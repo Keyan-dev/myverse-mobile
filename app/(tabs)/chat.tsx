@@ -49,6 +49,24 @@ const QUICK_CHIPS = [
   'What is my total debt?',
 ];
 
+function formatCleanError(raw?: string): string {
+  if (!raw) return 'Could not complete this action.';
+  const trimmed = raw.trim();
+  if (trimmed.startsWith('[')) {
+    try {
+      const parsed = JSON.parse(trimmed) as Array<{ path?: string[]; message?: string }>;
+      if (Array.isArray(parsed) && parsed.length > 0 && parsed[0]?.message) {
+        return parsed
+          .map((i) => `${Array.isArray(i.path) && i.path.length > 0 ? i.path.join('.') : 'field'}: ${i.message}`)
+          .join('; ');
+      }
+    } catch {
+      // fall through
+    }
+  }
+  return trimmed.length > 180 ? `${trimmed.slice(0, 177)}...` : trimmed;
+}
+
 export default function VerseAiChatScreen() {
   const { colors } = useTheme();
   const router = useRouter();
@@ -303,8 +321,8 @@ export default function VerseAiChatScreen() {
                             ]}
                           >
                             {tr.ok
-                              ? `Saved · ${tr.name}`
-                              : `Failed · ${tr.name}${tr.error ? `: ${tr.error}` : ''}`}
+                              ? `Done · ${tr.name}`
+                              : `Failed · ${tr.name}${tr.error ? ` — ${formatCleanError(tr.error)}` : ''}`}
                           </Text>
                           {detailLine ? (
                             <Text style={[styles.toolDetailText, { color: colors.textSecondary }]}>

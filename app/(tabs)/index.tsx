@@ -333,27 +333,34 @@ export default function HomeDashboardScreen() {
                 )}
               </MVCard>
             </View>
-
-            {/* Quick Add Verse AI Bar */}
-            <Pressable
-              onPress={() => router.push('/(tabs)/chat')}
-              style={[
-                styles.quickBar,
-                { backgroundColor: colors.bgSurface, borderColor: colors.bgBrandBorder },
-                shadows.card,
-              ]}
-            >
-              <VerseAvatar size={26} />
-              <Text style={[styles.quickText, { color: colors.textTertiary }]}>
-                Tell Verse AI what happened...
-              </Text>
-              <View style={[styles.quickArrow, { backgroundColor: colors.brandAiStart }]}>
-                <ChevronRight size={16} color="#FFFFFF" />
-              </View>
-            </Pressable>
           </>
         ) : null}
       </ScrollView>
+
+      {/* Sticky Quick Add Verse AI Bar pinned above bottom tab bar */}
+      <View
+        style={[
+          styles.stickyQuickWrap,
+          { backgroundColor: colors.bgCanvas, borderTopColor: colors.borderDefault },
+        ]}
+      >
+        <Pressable
+          onPress={() => router.push('/(tabs)/chat')}
+          style={[
+            styles.quickBar,
+            { backgroundColor: colors.bgSurface, borderColor: colors.bgBrandBorder },
+            shadows.card,
+          ]}
+        >
+          <VerseAvatar size={26} />
+          <Text style={[styles.quickText, { color: colors.textTertiary }]}>
+            Tell Verse AI what happened...
+          </Text>
+          <View style={[styles.quickArrow, { backgroundColor: colors.brandAiStart }]}>
+            <ChevronRight size={16} color="#FFFFFF" />
+          </View>
+        </Pressable>
+      </View>
 
       {/* Global Search Sheet */}
       <MVSheetModal
@@ -418,8 +425,14 @@ const styles = StyleSheet.create({
   content: {
     paddingHorizontal: spacing.lg + 2,
     paddingTop: spacing.sm,
-    paddingBottom: spacing.xxl,
+    paddingBottom: spacing.lg,
     gap: 14,
+  },
+  stickyQuickWrap: {
+    paddingHorizontal: spacing.lg + 2,
+    paddingTop: 8,
+    paddingBottom: 10,
+    borderTopWidth: 1,
   },
   header: {
     flexDirection: 'row',

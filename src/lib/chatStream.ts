@@ -155,7 +155,27 @@ export async function streamChatRequest(
   }
 
   if (!res.ok) {
-    throw new ApiError(`Verse AI request failed (${res.status}).`, res.status);
+    let message = `Verse AI request failed (${res.status}).`;
+    let code: string | undefined;
+    try {
+      const errJson = (await res.json()) as {
+        error?: { code?: string; message?: string; details?: Array<{ path?: string; message?: string }> };
+      };
+      if (errJson?.error?.message) {
+        message = errJson.error.message;
+      }
+      if (Array.isArray(errJson?.error?.details) && errJson.error.details.length > 0) {
+        const detailText = errJson.error.details
+          .map((d) => `${d.path ? `${d.path}: ` : ''}${d.message ?? ''}`.trim())
+          .filter(Boolean)
+          .join('; ');
+        if (detailText) message = `${message} (${detailText})`;
+      }
+      code = errJson?.error?.code;
+    } catch {
+      // keep default HTTP status message
+    }
+    throw new ApiError(message, res.status, code);
   }
 
   const contentType = res.headers.get('content-type') ?? '';

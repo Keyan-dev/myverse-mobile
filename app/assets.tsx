@@ -1,8 +1,9 @@
-import { AlertCircle, Plus, ShieldCheck, Wrench } from 'lucide-react-native';
+import { AlertCircle, Pencil, Plus, ShieldCheck, Trash2, Wrench } from 'lucide-react-native';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -34,6 +35,13 @@ import type { AssetItem, InsurancePolicyItem, MaintenanceLogItem } from '@/lib/t
 
 type SubTab = 'assets' | 'insurance' | 'renewals';
 
+function minorToInputString(minor: string | null | undefined): string {
+  if (!minor) return '';
+  const num = Number(minor);
+  if (!Number.isFinite(num)) return '';
+  return num % 100 === 0 ? String(num / 100) : (num / 100).toFixed(2);
+}
+
 export default function AssetsScreen() {
   const { colors } = useTheme();
   const [tab, setTab] = useState<SubTab>('assets');
@@ -44,11 +52,30 @@ export default function AssetsScreen() {
   const [policies, setPolicies] = useState<InsurancePolicyItem[]>([]);
   const [renewals, setRenewals] = useState<InsurancePolicyItem[]>([]);
 
+  // Add / Edit Asset modal
+  const [assetModalOpen, setAssetModalOpen] = useState(false);
+  const [editingAsset, setEditingAsset] = useState<AssetItem | null>(null);
+  const [assetName, setAssetName] = useState('');
+  const [assetCat, setAssetCat] = useState('vehicle');
+  const [assetCost, setAssetCost] = useState('');
+  const [assetDate, setAssetDate] = useState('');
+  const [assetIdCode, setAssetIdCode] = useState('');
+
+  // Add / Edit Policy modal
+  const [policyModalOpen, setPolicyModalOpen] = useState(false);
+  const [editingPolicy, setEditingPolicy] = useState<InsurancePolicyItem | null>(null);
+  const [polTitle, setPolTitle] = useState('');
+  const [polType, setPolType] = useState('health');
+  const [polInsurer, setPolInsurer] = useState('');
+  const [polNumber, setPolNumber] = useState('');
+  const [polPremium, setPolPremium] = useState('');
+  const [polRenewal, setPolRenewal] = useState(getTodayDateString());
+
   // Log Service modal
   const [svcAsset, setSvcAsset] = useState<AssetItem | null>(null);
   const [svcDesc, setSvcDesc] = useState('');
   const [svcCost, setSvcCost] = useState('');
-  const [svcSaving, setSvcSaving] = useState(false);
+  const [saving, setSaving] = useState(false);
 
   // View Logs modal
   const [logsAsset, setLogsAsset] = useState<AssetItem | null>(null);
@@ -81,6 +108,157 @@ export default function AssetsScreen() {
     loadData();
   }, [loadData]);
 
+  const openAddAsset = () => {
+    setEditingAsset(null);
+    setAssetName('');
+    setAssetCat('vehicle');
+    setAssetCost('');
+    setAssetDate('');
+    setAssetIdCode('');
+    setAssetModalOpen(true);
+  };
+
+  const openEditAsset = (asset: AssetItem) => {
+    setEditingAsset(asset);
+    setAssetName(asset.name);
+    setAssetCat(asset.category);
+    setAssetCost(minorToInputString(asset.purchaseCostMinor));
+    setAssetDate(asset.purchaseDate ?? '');
+    setAssetIdCode(asset.identifier ?? '');
+    setAssetModalOpen(true);
+  };
+
+  const openAddPolicy = () => {
+    setEditingPolicy(null);
+    setPolTitle('');
+    setPolType('health');
+    setPolInsurer('');
+    setPolNumber('');
+    setPolPremium('');
+    setPolRenewal(getTodayDateString());
+    setPolicyModalOpen(true);
+  };
+
+  const openEditPolicy = (pol: InsurancePolicyItem) => {
+    setEditingPolicy(pol);
+    setPolTitle(pol.title);
+    setPolType(pol.policyType ?? 'health');
+    setPolInsurer(pol.insurer ?? '');
+    setPolNumber(pol.policyNumber ?? '');
+    setPolPremium(minorToInputString(pol.premiumMinor));
+    setPolRenewal(pol.renewalDate);
+    setPolicyModalOpen(true);
+  };
+
+  const handleHeaderAdd = () => {
+    if (tab === 'assets') openAddAsset();
+    else openAddPolicy();
+  };
+
+  const handleSaveAsset = async () => {
+    if (!assetName.trim() || !assetCat.trim()) {
+      Alert.alert('Missing details', 'Enter asset name and category.');
+      return;
+    }
+    const costMinor = assetCost.trim() ? parseRupeesToMinor(assetCost) : undefined;
+    setSaving(true);
+    try {
+      const body = {
+        name: assetName.trim(),
+        category: assetCat.trim().toLowerCase(),
+        purchaseCostMinor: costMinor || undefined,
+        purchaseDate: assetDate.trim() || undefined,
+        identifier: assetIdCode.trim() || undefined,
+        currency: 'INR',
+      };
+      if (editingAsset) {
+        await apiRequest(`/api/assets/${editingAsset.id}`, {
+          method: 'PATCH',
+          body: JSON.stringify(body),
+        });
+      } else {
+        await apiRequest('/api/assets', {
+          method: 'POST',
+          body: JSON.stringify(body),
+        });
+      }
+      setAssetModalOpen(false);
+      setEditingAsset(null);
+      await loadData(true);
+    } catch (err) {
+      Alert.alert('Save failed', err instanceof ApiError ? err.message : 'Try again.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDeleteAsset = (asset: AssetItem) => {
+    Alert.alert('Archive Asset', `Remove "${asset.name}"?`, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Delete',
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            await apiRequest(`/api/assets/${asset.id}`, { method: 'DELETE' });
+            await loadData(true);
+          } catch (err) {
+            Alert.alert('Delete failed', err instanceof ApiError ? err.message : 'Try again.');
+          }
+        },
+      },
+    ]);
+  };
+
+  const handleSavePolicy = async () => {
+    if (!polTitle.trim() || !polInsurer.trim() || !/^\d{4}-\d{2}-\d{2}$/.test(polRenewal.trim())) {
+      Alert.alert('Missing details', 'Enter title, insurer, and renewal date (YYYY-MM-DD).');
+      return;
+    }
+    const premiumMinor = polPremium.trim() ? parseRupeesToMinor(polPremium) : undefined;
+    setSaving(true);
+    try {
+      await apiRequest('/api/insurance', {
+        method: 'POST',
+        body: JSON.stringify({
+          id: editingPolicy?.id,
+          title: polTitle.trim(),
+          policyType: polType.trim().toLowerCase() || 'general',
+          insurer: polInsurer.trim(),
+          policyNumber: polNumber.trim() || undefined,
+          premiumMinor: premiumMinor || undefined,
+          renewalDate: polRenewal.trim(),
+          currency: 'INR',
+        }),
+      });
+      setPolicyModalOpen(false);
+      setEditingPolicy(null);
+      await loadData(true);
+    } catch (err) {
+      Alert.alert('Save failed', err instanceof ApiError ? err.message : 'Try again.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDeletePolicy = (pol: InsurancePolicyItem) => {
+    Alert.alert('Archive Policy', `Remove "${pol.title}"?`, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Delete',
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            await apiRequest(`/api/insurance/${pol.id}`, { method: 'DELETE' });
+            await loadData(true);
+          } catch (err) {
+            Alert.alert('Delete failed', err instanceof ApiError ? err.message : 'Try again.');
+          }
+        },
+      },
+    ]);
+  };
+
   const handleOpenLogs = async (asset: AssetItem) => {
     setLogsAsset(asset);
     try {
@@ -101,7 +279,7 @@ export default function AssetsScreen() {
       Alert.alert('Invalid amount', 'Enter service cost in ₹.');
       return;
     }
-    setSvcSaving(true);
+    setSaving(true);
     try {
       await apiRequest(`/api/assets/${svcAsset.id}/maintenance`, {
         method: 'POST',
@@ -109,6 +287,7 @@ export default function AssetsScreen() {
           servicedAt: getTodayDateString(),
           title: svcDesc.trim(),
           costMinor,
+          currency: 'INR',
         }),
       });
       setSvcAsset(null);
@@ -118,7 +297,7 @@ export default function AssetsScreen() {
     } catch (err) {
       Alert.alert('Save failed', err instanceof ApiError ? err.message : 'Try again.');
     } finally {
-      setSvcSaving(false);
+      setSaving(false);
     }
   };
 
@@ -130,8 +309,8 @@ export default function AssetsScreen() {
           title: `Renew ${policy.title}`,
           cadence: 'YEARLY',
           dueAt: `${policy.renewalDate}T09:00:00+05:30`,
-          linkedEntityType: 'INSURANCE_POLICY',
-          linkedEntityId: policy.id,
+          linkedType: 'INSURANCE_POLICY',
+          linkedId: policy.id,
         }),
       });
       Alert.alert('Reminder created', `Linked yearly reminder added for ${policy.title}.`);
@@ -146,9 +325,9 @@ export default function AssetsScreen() {
         title="Assets & Insurance"
         right={
           <MVButton
-            label="+ Add"
+            label="Add"
             compact
-            onPress={() => Alert.alert('Add Asset / Policy', 'Add assets or policies via Verse AI Chat or REST API.')}
+            onPress={handleHeaderAdd}
             leftIcon={<Plus size={14} color="#FFFFFF" />}
           />
         }
@@ -189,6 +368,8 @@ export default function AssetsScreen() {
               <MVEmptyState
                 title="No assets registered"
                 subtitle="Track vehicles, laptops, warranties, and exact service spend."
+                actionLabel="Add Asset"
+                onAction={openAddAsset}
               />
             ) : (
               assets.map((asset) => (
@@ -200,7 +381,25 @@ export default function AssetsScreen() {
                         {asset.identifier || asset.purchaseDate || 'Tracked item'}
                       </Text>
                     </View>
-                    <MVBadge label={asset.category} tone="brand" />
+                    <View style={styles.rowActions}>
+                      <MVBadge label={asset.category} tone="brand" />
+                      <Pressable
+                        hitSlop={8}
+                        onPress={() => openEditAsset(asset)}
+                        accessibilityLabel="Edit asset"
+                        style={[styles.miniBtn, { backgroundColor: colors.bgSubtle }]}
+                      >
+                        <Pencil size={13} color={colors.textSecondary} />
+                      </Pressable>
+                      <Pressable
+                        hitSlop={8}
+                        onPress={() => handleDeleteAsset(asset)}
+                        accessibilityLabel="Delete asset"
+                        style={[styles.miniBtn, { backgroundColor: colors.bgDangerSoft }]}
+                      >
+                        <Trash2 size={13} color={colors.statusDanger} />
+                      </Pressable>
+                    </View>
                   </View>
 
                   <View style={styles.statRow}>
@@ -291,7 +490,12 @@ export default function AssetsScreen() {
           </>
         ) : (
           (tab === 'insurance' ? policies : renewals).length === 0 ? (
-            <MVEmptyState title="No policies here" subtitle="All renewals are clear." />
+            <MVEmptyState
+              title="No policies here"
+              subtitle="Add health, vehicle, or life insurance policies to track renewals."
+              actionLabel="Add Policy"
+              onAction={openAddPolicy}
+            />
           ) : (
             (tab === 'insurance' ? policies : renewals).map((pol) => {
               const days = daysUntilDate(pol.renewalDate);
@@ -301,10 +505,30 @@ export default function AssetsScreen() {
                   <View style={styles.rowTop}>
                     <ShieldCheck size={17} color={isOver ? colors.statusDanger : colors.brandPrimary} />
                     <Text style={[styles.polTitle, { color: colors.textPrimary }]}>{pol.title}</Text>
-                    <MVBadge label={isOver ? 'Overdue' : `${days}d left`} tone={isOver ? 'danger' : 'brand'} />
+                    <View style={styles.rowActions}>
+                      <MVBadge label={isOver ? 'Overdue' : `${days}d left`} tone={isOver ? 'danger' : 'brand'} />
+                      <Pressable
+                        hitSlop={8}
+                        onPress={() => openEditPolicy(pol)}
+                        accessibilityLabel="Edit policy"
+                        style={[styles.miniBtn, { backgroundColor: colors.bgSubtle }]}
+                      >
+                        <Pencil size={13} color={colors.textSecondary} />
+                      </Pressable>
+                      <Pressable
+                        hitSlop={8}
+                        onPress={() => handleDeletePolicy(pol)}
+                        accessibilityLabel="Delete policy"
+                        style={[styles.miniBtn, { backgroundColor: colors.bgDangerSoft }]}
+                      >
+                        <Trash2 size={13} color={colors.statusDanger} />
+                      </Pressable>
+                    </View>
                   </View>
                   <Text style={[styles.subText, { color: colors.textTertiary }]}>
-                    {pol.insurer || 'Insurer'} · Due {pol.renewalDate}
+                    {pol.insurer || 'Insurer'} ·{' '}
+                    {pol.premiumMinor ? formatMinorToRupees(pol.premiumMinor) : '—'} · Due{' '}
+                    {pol.renewalDate}
                   </Text>
                   <MVButton
                     label="Create Reminder"
@@ -318,6 +542,109 @@ export default function AssetsScreen() {
           )
         )}
       </ScrollView>
+
+      {/* Add / Edit Asset Modal */}
+      <MVSheetModal
+        visible={assetModalOpen}
+        title={editingAsset ? 'Edit Asset' : 'Add Asset'}
+        onClose={() => {
+          setAssetModalOpen(false);
+          setEditingAsset(null);
+        }}
+      >
+        <TextInput
+          value={assetName}
+          onChangeText={setAssetName}
+          placeholder="Name (e.g. Honda Activa, MacBook)"
+          placeholderTextColor={colors.textTertiary}
+          style={[styles.input, { backgroundColor: colors.bgSurface, borderColor: colors.borderStrong, color: colors.textPrimary }]}
+        />
+        <TextInput
+          value={assetCat}
+          onChangeText={setAssetCat}
+          placeholder="Category (vehicle, electronics, home)"
+          placeholderTextColor={colors.textTertiary}
+          style={[styles.input, { backgroundColor: colors.bgSurface, borderColor: colors.borderStrong, color: colors.textPrimary }]}
+        />
+        <TextInput
+          value={assetCost}
+          onChangeText={setAssetCost}
+          placeholder="Purchase cost in ₹ (optional)"
+          placeholderTextColor={colors.textTertiary}
+          keyboardType="decimal-pad"
+          style={[styles.input, { backgroundColor: colors.bgSurface, borderColor: colors.borderStrong, color: colors.textPrimary }]}
+        />
+        <TextInput
+          value={assetDate}
+          onChangeText={setAssetDate}
+          placeholder="Purchase date YYYY-MM-DD (optional)"
+          placeholderTextColor={colors.textTertiary}
+          style={[styles.input, { backgroundColor: colors.bgSurface, borderColor: colors.borderStrong, color: colors.textPrimary }]}
+        />
+        <TextInput
+          value={assetIdCode}
+          onChangeText={setAssetIdCode}
+          placeholder="Reg. no. / Serial no. (optional)"
+          placeholderTextColor={colors.textTertiary}
+          style={[styles.input, { backgroundColor: colors.bgSurface, borderColor: colors.borderStrong, color: colors.textPrimary }]}
+        />
+        <MVButton label={editingAsset ? 'Update Asset' : 'Save Asset'} loading={saving} onPress={handleSaveAsset} />
+      </MVSheetModal>
+
+      {/* Add / Edit Insurance Policy Modal */}
+      <MVSheetModal
+        visible={policyModalOpen}
+        title={editingPolicy ? 'Edit Policy' : 'Add Insurance Policy'}
+        onClose={() => {
+          setPolicyModalOpen(false);
+          setEditingPolicy(null);
+        }}
+      >
+        <TextInput
+          value={polTitle}
+          onChangeText={setPolTitle}
+          placeholder="Policy title (e.g. Health Family Floater)"
+          placeholderTextColor={colors.textTertiary}
+          style={[styles.input, { backgroundColor: colors.bgSurface, borderColor: colors.borderStrong, color: colors.textPrimary }]}
+        />
+        <TextInput
+          value={polType}
+          onChangeText={setPolType}
+          placeholder="Type (health, bike, car, life)"
+          placeholderTextColor={colors.textTertiary}
+          style={[styles.input, { backgroundColor: colors.bgSurface, borderColor: colors.borderStrong, color: colors.textPrimary }]}
+        />
+        <TextInput
+          value={polInsurer}
+          onChangeText={setPolInsurer}
+          placeholder="Insurer (e.g. Star Health, HDFC Ergo)"
+          placeholderTextColor={colors.textTertiary}
+          style={[styles.input, { backgroundColor: colors.bgSurface, borderColor: colors.borderStrong, color: colors.textPrimary }]}
+        />
+        <TextInput
+          value={polNumber}
+          onChangeText={setPolNumber}
+          placeholder="Policy number (optional)"
+          placeholderTextColor={colors.textTertiary}
+          style={[styles.input, { backgroundColor: colors.bgSurface, borderColor: colors.borderStrong, color: colors.textPrimary }]}
+        />
+        <TextInput
+          value={polPremium}
+          onChangeText={setPolPremium}
+          placeholder="Annual premium in ₹ (optional)"
+          placeholderTextColor={colors.textTertiary}
+          keyboardType="decimal-pad"
+          style={[styles.input, { backgroundColor: colors.bgSurface, borderColor: colors.borderStrong, color: colors.textPrimary }]}
+        />
+        <TextInput
+          value={polRenewal}
+          onChangeText={setPolRenewal}
+          placeholder="Renewal date YYYY-MM-DD"
+          placeholderTextColor={colors.textTertiary}
+          style={[styles.input, { backgroundColor: colors.bgSurface, borderColor: colors.borderStrong, color: colors.textPrimary }]}
+        />
+        <MVButton label={editingPolicy ? 'Update Policy' : 'Save Policy'} loading={saving} onPress={handleSavePolicy} />
+      </MVSheetModal>
 
       {/* Log Service Modal */}
       <MVSheetModal
@@ -346,7 +673,7 @@ export default function AssetsScreen() {
             { backgroundColor: colors.bgSurface, borderColor: colors.borderStrong, color: colors.textPrimary },
           ]}
         />
-        <MVButton label="Save Service Log" loading={svcSaving} onPress={handleLogService} />
+        <MVButton label="Save Service Log" loading={saving} onPress={handleLogService} />
       </MVSheetModal>
 
       {/* View Logs Modal */}
@@ -382,6 +709,8 @@ const styles = StyleSheet.create({
   section: { gap: 9 },
   assetCard: { gap: 12, padding: 15 },
   rowTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  rowActions: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  miniBtn: { width: 28, height: 28, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
   assetTitle: { fontFamily: fonts.displayBold, fontSize: 16 },
   subText: { fontFamily: fonts.bodyRegular, fontSize: 11.5, marginTop: 2 },
   statRow: { flexDirection: 'row', gap: 10 },

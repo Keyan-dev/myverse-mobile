@@ -3,7 +3,9 @@ import {
   FileText,
   Image as ImageIcon,
   Lock,
+  Pencil,
   Search,
+  Trash2,
   Upload,
 } from 'lucide-react-native';
 import React, { useCallback, useEffect, useState } from 'react';
@@ -25,6 +27,7 @@ import {
   MVCard,
   MVEmptyState,
   MVNavHeader,
+  MVSheetModal,
 } from '@/design/components';
 import { useTheme } from '@/design/theme';
 import { fonts, radius, spacing } from '@/design/tokens';
@@ -41,6 +44,13 @@ export default function DocumentVaultScreen() {
   const [docs, setDocs] = useState<DocumentItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+
+  // Edit metadata modal
+  const [editingDoc, setEditingDoc] = useState<DocumentItem | null>(null);
+  const [editTitle, setEditTitle] = useState('');
+  const [editCat, setEditCat] = useState('');
+  const [editTags, setEditTags] = useState('');
+  const [saving, setSaving] = useState(false);
 
   const loadDocs = useCallback(
     async (isRefresh = false) => {
@@ -81,6 +91,56 @@ export default function DocumentVaultScreen() {
     }
   };
 
+  const openEdit = (doc: DocumentItem) => {
+    setEditingDoc(doc);
+    setEditTitle(doc.title);
+    setEditCat(doc.category);
+    setEditTags(doc.tags.join(', '));
+  };
+
+  const handleSaveEdit = async () => {
+    if (!editingDoc || !editTitle.trim()) return;
+    setSaving(true);
+    try {
+      const tags = editTags
+        .split(',')
+        .map((t) => t.trim().toLowerCase())
+        .filter(Boolean);
+      await apiRequest(`/api/documents/${editingDoc.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          title: editTitle.trim(),
+          category: editCat.trim().toLowerCase() || editingDoc.category,
+          tags,
+        }),
+      });
+      setEditingDoc(null);
+      await loadDocs(true);
+    } catch (err) {
+      Alert.alert('Update failed', err instanceof ApiError ? err.message : 'Try again.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDelete = (doc: DocumentItem) => {
+    Alert.alert('Archive Document', `Remove "${doc.title}" from your vault?`, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Delete',
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            await apiRequest(`/api/documents/${doc.id}`, { method: 'DELETE' });
+            await loadDocs(true);
+          } catch (err) {
+            Alert.alert('Delete failed', err instanceof ApiError ? err.message : 'Try again.');
+          }
+        },
+      },
+    ]);
+  };
+
   return (
     <SafeAreaView edges={['top']} style={[styles.safe, { backgroundColor: colors.bgCanvas }]}>
       <MVNavHeader title="Document Vault" />
@@ -96,7 +156,6 @@ export default function DocumentVaultScreen() {
           />
         }
       >
-        {/* Search input */}
         <View
           style={[
             styles.searchBox,
@@ -115,7 +174,6 @@ export default function DocumentVaultScreen() {
           />
         </View>
 
-        {/* Category chips */}
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
           {CATEGORIES.map((c) => {
             const active = category === c;
@@ -188,6 +246,24 @@ export default function DocumentVaultScreen() {
                       {formatFileSize(doc.sizeBytes)}
                     </Text>
                   </View>
+                  <View style={styles.rowActions}>
+                    <Pressable
+                      hitSlop={8}
+                      onPress={() => openEdit(doc)}
+                      accessibilityLabel="Edit document metadata"
+                      style={[styles.miniBtn, { backgroundColor: colors.bgSubtle }]}
+                    >
+                      <Pencil size={13} color={colors.textSecondary} />
+                    </Pressable>
+                    <Pressable
+                      hitSlop={8}
+                      onPress={() => handleDelete(doc)}
+                      accessibilityLabel="Archive document"
+                      style={[styles.miniBtn, { backgroundColor: colors.bgDangerSoft }]}
+                    >
+                      <Trash2 size={13} color={colors.statusDanger} />
+                    </Pressable>
+                  </View>
                 </View>
 
                 <MVButton
@@ -220,6 +296,35 @@ export default function DocumentVaultScreen() {
           }
         />
       </ScrollView>
+
+      <MVSheetModal
+        visible={editingDoc !== null}
+        title="Edit Document Details"
+        onClose={() => setEditingDoc(null)}
+      >
+        <TextInput
+          value={editTitle}
+          onChangeText={setEditTitle}
+          placeholder="Document title"
+          placeholderTextColor={colors.textTertiary}
+          style={[styles.input, { backgroundColor: colors.bgSurface, borderColor: colors.borderStrong, color: colors.textPrimary }]}
+        />
+        <TextInput
+          value={editCat}
+          onChangeText={setEditCat}
+          placeholder="Category (vehicle, id, receipts, insurance)"
+          placeholderTextColor={colors.textTertiary}
+          style={[styles.input, { backgroundColor: colors.bgSurface, borderColor: colors.borderStrong, color: colors.textPrimary }]}
+        />
+        <TextInput
+          value={editTags}
+          onChangeText={setEditTags}
+          placeholder="Tags (comma-separated)"
+          placeholderTextColor={colors.textTertiary}
+          style={[styles.input, { backgroundColor: colors.bgSurface, borderColor: colors.borderStrong, color: colors.textPrimary }]}
+        />
+        <MVButton label="Save Metadata" loading={saving} onPress={handleSaveEdit} />
+      </MVSheetModal>
     </SafeAreaView>
   );
 }
@@ -255,6 +360,16 @@ const styles = StyleSheet.create({
   extText: { fontFamily: fonts.bodyBold, fontSize: 9 },
   docTitle: { fontFamily: fonts.bodySemiBold, fontSize: 14 },
   docMeta: { fontFamily: fonts.bodyRegular, fontSize: 11.5, marginTop: 2 },
+  rowActions: { flexDirection: 'row', gap: 6 },
+  miniBtn: { width: 28, height: 28, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
   secNote: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12 },
   secText: { flex: 1, fontFamily: fonts.bodyMedium, fontSize: 11.5, lineHeight: 16 },
+  input: {
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    fontFamily: fonts.bodyRegular,
+    fontSize: 14,
+  },
 });
